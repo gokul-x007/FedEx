@@ -1,0 +1,77 @@
+# Project Status
+
+- **Product name:** the platform (neutral placeholder — no branding invented)
+- **Repository location:** `C:\FedEx\incident-platform\` (inside git repo `C:\FedEx`, branch `main`, remote `origin: https://github.com/gokul-x007/FedEx.git`, no commits yet)
+- **Current phase:** **Phase 1 — Foundation** (completed and verified; stopped awaiting explicit approval for Phase 2)
+- **Last updated:** 2026-12-19
+
+## Phase Gate Summary
+
+| Phase | Scope | Status |
+| :--- | :--- | :--- |
+| **Phase 1** | Foundation (monorepo, FastAPI health, React shell, Compose, Postgres container, docs, tests) | **Complete — awaiting approval** |
+| Phase 2 | Contracts, Pydantic telemetry model, SQLAlchemy/Alembic DB entities, audit model, read-only adapter interface & safety guard | Not started |
+| Phase 3 | Simulators & adapters (Target A shop API + Postgres + exhaustion scenario first; separate failure injector; then Target B) | Not started |
+| Phase 4 | Detection (rolling median/MAD baseline, missing-signal, what-changed) & NetworkX dependency graph | Not started |
+| Phase 5 | LangGraph investigation workflow, deterministic confidence engine, abstention, optional LLM explanation | Not started |
+| Phase 6 | Full React dashboard (timeline replay, Cytoscape.js graph, report, evidence, read-only audit proof) | Not started |
+| Phase 7 | Full evaluation (real runs only) + optional Level 2 advisory/approval package after explicit approval | Not started |
+
+## Implemented vs. Planned vs. Unverified (End of Phase 1)
+
+| Capability | Status | Evidence |
+| :--- | :--- | :--- |
+| Monorepo structure under `C:\FedEx\incident-platform\` | Implemented | Created with empty package skeletons for later phases |
+| FastAPI backend with `GET /api/v1/health`, CORS, correlation-ID middleware | Implemented & verified | 6/6 pytest passed; live HTTP 200 on `:8000` and proxied `:5173` |
+| Pydantic `BaseSettings` config with secret redaction helper (`public_summary`) | Implemented & verified | Tested in `test_settings_public_summary_hides_secrets`; container logs show no secrets |
+| React + TypeScript + Vite + Tailwind CSS minimal health shell | Implemented & verified | `tsc --noEmit` passed; `vite build` passed; 2/2 Vitest tests passed |
+| Docker Compose baseline (`postgres`, `backend`, `frontend`) | Implemented & verified | All 3 containers `healthy` via `docker compose ps` |
+| PostgreSQL container (platform internal store) | Running (container healthy) | `postgres:16-alpine` (16.16) healthy on `:5432` |
+| Application PostgreSQL connectivity / ORM / migrations | Not implemented (Phase 2) | Health endpoint honestly returns `"not_configured_in_phase_1"` |
+| Telemetry models, read-only adapters, safety guard, audit persistence | Not implemented (Phase 2) | Empty package dirs only |
+| Simulators (Target A / Target B) & isolated failure injector | Not implemented (Phase 3) | `.gitkeep` placeholders only |
+| Detection, NetworkX graph, LangGraph workflow, confidence engine | Not implemented (Phases 4–5) | Empty package dirs only |
+| Optional LLM provider (Ollama / Azure OpenAI) | Not implemented (Phase 5) | Config fields exist; default `LLM_PROVIDER=none`; Ollama not installed locally |
+
+## Actual Verification Summary (Phase 1 & Finalization Review)
+
+- **Backend tests:** `.\.venv\Scripts\python.exe -m pytest` → **6 passed, 1 warning** (initial: `3.64s`; finalization re-run: `0.42s`)
+  - Warning: `StarletteDeprecationWarning: Using httpx with starlette.testclient is deprecated; install httpx2 instead.`
+- **Frontend typecheck:** `npx.cmd tsc --noEmit` → **exit 0** (0 errors)
+- **Frontend build:** `npm.cmd run build` → **exit 0** (`vite v6.4.6`, finalization re-run built in `860ms`)
+- **Frontend tests:** `npm.cmd test` → **2 passed** (`src/tests/App.test.tsx`, finalization re-run `1.69s`)
+- **Docker Compose config:** `docker compose config` → **exit 0**
+- **Docker Compose up & health:** `docker compose up --build -d` → **exit 0** (re-checked during finalization: all 3 containers Up 5 minutes, `healthy`)
+  - `platform-postgres`: Up, `(healthy)`, `0.0.0.0:5432->5432/tcp`
+  - `platform-backend`: Up, `(healthy)`, `0.0.0.0:8000->8000/tcp`
+  - `platform-frontend`: Up, `(healthy)`, `0.0.0.0:5173->5173/tcp`
+- **Live HTTP checks:**
+  - `GET http://localhost:8000/api/v1/health` → `200`, `X-Request-ID` echoed, `database_status: "not_configured_in_phase_1"`
+  - `GET http://localhost:5173/` → `200`, `<title>the platform</title>` present
+  - `GET http://localhost:5173/api/v1/health` → `200` (Vite proxy → `http://backend:8000` verified)
+- **`.gitignore` audit:** Verified with `git check-ignore -v` across `.env`, `.env.local`, `.venv/`, `__pycache__/`, `.pytest_cache/`, `*.egg-info/`, `node_modules/`, `dist/`, `postgres_data/`, `*.log`, `*.pem`; added missing `coverage/` and `*.tsbuildinfo`. Confirmed `.env.example` remains trackable and no `.env` exists.
+- **Secret / credential scan:** Scanned all 44 project files (including `package-lock.json` for auth tokens/keys). **Zero real credentials, API keys, tokens, or sensitive local configs found.** Only intentional local dev placeholders (`change_me_local_dev_only` in `.env.example` and `docker-compose.yml`), blank `# AZURE_OPENAI_API_KEY=` comment, `SecretStr` field definitions, and dummy test strings in `test_health.py` exist.
+- **Git commit:** Phase 1 finalized into a single local commit on `main` (not pushed to `origin`).
+
+## npm Audit Findings (Dev-Only, No `--force` Applied)
+
+All 3 advisories originate inside the `devDependencies` test runner tree (`vitest@3.2.7`) and are **not** bundled into production `dist/`:
+
+| Package | Installed | Severity | Advisories | Fix Reported by npm |
+| :--- | :--- | :--- | :--- | :--- |
+| `tinypool` | `1.1.1` (`<=2.1.1`) | **critical** | `GHSA-5gmw-xhrv-c9v3`, `GHSA-85c8-ppgw-ccpr` (prototype pollution gadgets in worker/`run()` options → RCE) | `vitest@5.1.2` (breaking major jump) |
+| `vitest` | `3.2.7` (`0.0.95 - 4.1.10`) | **critical** (transitive) | Depends on vulnerable `@vitest/mocker` and `tinypool` | `vitest@5.1.2` (breaking major jump) |
+| `@vitest/mocker` | `3.2.7` (`<=4.1.11`) | **moderate** | `GHSA-82fw-gwwq-j7x9` (path traversal / arbitrary file read), `GHSA-qxg6-89mg-rqv8` (code injection via unauthenticated manual mock registration) | `vitest@5.1.2` (breaking major jump) |
+
+Peer check confirmed `vitest@5.1.2` supports our installed `vite@^6.4.0` (`6.4.6`), `jsdom`, and Node `24.19.0`. **Recommended safe fix (awaiting user approval):** perform a targeted upgrade (`npm.cmd install -D vitest@^5.1.2`) and re-verify `tsc --noEmit`, `build`, and `test`, rather than running blind `npm audit fix --force`.
+
+## Known Issues & Non-Blocking Findings
+
+1. **Windows Application Control blocks `backend\.venv\Scripts\pip.exe`:** Direct execution failed with `ApplicationFailedException`. Workaround verified: use `.\.venv\Scripts\python.exe -m pip` and `.\.venv\Scripts\python.exe -m pytest`.
+2. **PowerShell blocks `npm.ps1`:** Execution policy prevents running `npm`. Workaround verified: use `npm.cmd` and `npx.cmd`.
+3. **Docker Desktop User PATH:** Installed at `C:\Users\gokul\AppData\Local\Programs\DockerDesktop\resources\bin` (in User PATH, not Machine PATH). Existing shells need a restart or PATH prepend.
+4. **npm audit advisories (dev-only):** See table above. Left unchanged during Phase 1 finalization pending explicit approval to upgrade `vitest`.
+5. **Local commit only:** Phase 1 committed locally on `main`; **not pushed** to `origin`.
+6. **Starlette deprecation warning:** `starlette.testclient` warned that using `httpx` is deprecated in favor of `httpx2` (versions installed: `fastapi 0.168.3`, `starlette 1.11.1`, `httpx 0.29.0`). Non-blocking for Phase 1.
+7. **Browser UI visual check not automated:** HTTP fetch confirmed frontend serves the SPA and proxies `/api/v1/health`; manual browser inspection recommended.
+8. **Optional LLM not installed:** Ollama is not installed on the host. Core platform works without any LLM.
