@@ -42,17 +42,19 @@
 - **Frontend tests:** `npm.cmd test` → **2 passed** (`vitest v5.1.2`, `src/tests/App.test.tsx`, `1.05s`)
 - **Frontend security audit:** `npm.cmd audit` → **exit 0**, **`found 0 vulnerabilities`** (resolved via targeted `npm.cmd install -D vitest@^5.1.2`; no `--force` used)
 - **Docker Compose config:** `docker compose config` → **exit 0**
-- **Docker Compose up & health:** `docker compose up --build -d` → **exit 0** (re-checked during finalization: all 3 containers Up 5 minutes, `healthy`; note: `platform-frontend` container was built prior to the Vitest upgrade and should be rebuilt on the next Compose rebuild)
-  - `platform-postgres`: Up, `(healthy)`, `0.0.0.0:5432->5432/tcp`
-  - `platform-backend`: Up, `(healthy)`, `0.0.0.0:8000->8000/tcp`
-  - `platform-frontend`: Up, `(healthy)`, `0.0.0.0:5173->5173/tcp`
-- **Live HTTP checks:**
-  - `GET http://localhost:8000/api/v1/health` → `200`, `X-Request-ID` echoed, `database_status: "not_configured_in_phase_1"`
+- **Docker Compose up & health:** all 3 containers running and **`healthy`**; `frontend` image rebuilt and container recreated after `32edc51` (`backend` and `postgres` untouched, Up 20 minutes)
+  - `platform-postgres`: Up 20 minutes, `(healthy)`, `0.0.0.0:5432->5432/tcp`
+  - `platform-backend`: Up 20 minutes, `(healthy)`, `0.0.0.0:8000->8000/tcp`
+  - `platform-frontend`: Rebuilt & recreated (Up, `(healthy)`), `0.0.0.0:5173->5173/tcp`; `npm install` during image build reported `found 0 vulnerabilities`; `vitest` inside container verified as `5.1.2`
+- **Live HTTP checks (post-rebuild):**
   - `GET http://localhost:5173/` → `200`, `<title>the platform</title>` present
+  - `GET http://localhost:8000/api/v1/health` → `200`, `X-Request-ID` echoed, `database_status: "not_configured_in_phase_1"`
   - `GET http://localhost:5173/api/v1/health` → `200` (Vite proxy → `http://backend:8000` verified)
 - **`.gitignore` audit:** Verified with `git check-ignore -v` across `.env`, `.env.local`, `.venv/`, `__pycache__/`, `.pytest_cache/`, `*.egg-info/`, `node_modules/`, `dist/`, `coverage/`, `*.tsbuildinfo`, `postgres_data/`, `*.log`, `*.pem`. Confirmed `.env.example` remains trackable and no `.env` exists.
 - **Secret / credential scan:** Scanned all 44 project files (including `package-lock.json` for auth tokens/keys). **Zero real credentials, API keys, tokens, or sensitive local configs found.** Only intentional local dev placeholders (`change_me_local_dev_only` in `.env.example` and `docker-compose.yml`), blank `# AZURE_OPENAI_API_KEY=` comment, `SecretStr` field definitions, and dummy test strings in `test_health.py` exist.
-- **Git commit:** Phase 1 committed locally as `2cb5422` on `main` (not pushed to `origin`). The subsequent targeted Vitest security upgrade (`package.json`, `package-lock.json`, docs) is currently **uncommitted** awaiting approval.
+- **Git commits (local only, not pushed):**
+  - `2cb5422` — `Phase 1: establish incident-platform foundation`
+  - `32edc51` — `Security: upgrade Vitest and resolve npm advisories`
 
 ## npm Audit Resolution
 
@@ -60,15 +62,16 @@ All 3 previous dev-only advisories (`tinypool` critical, `vitest` critical trans
 
 - `npm.cmd install -D vitest@^5.1.2` → added 1 package, removed 22 packages, changed 9 packages, audited 162 packages
 - `npm.cmd audit` → **`found 0 vulnerabilities`** (exit 0)
+- `platform-frontend` Docker image rebuilt with updated `package-lock.json` → `added 154 packages, and audited 161 packages` — **`found 0 vulnerabilities`** (`vitest@5.1.2` verified inside container)
 
 ## Known Issues & Non-Blocking Findings
 
 1. **Windows Application Control blocks `backend\.venv\Scripts\pip.exe`:** Direct execution failed with `ApplicationFailedException`. Workaround verified: use `.\.venv\Scripts\python.exe -m pip` and `.\.venv\Scripts\python.exe -m pytest`.
 2. **PowerShell blocks `npm.ps1`:** Execution policy prevents running `npm`. Workaround verified: use `npm.cmd` and `npx.cmd`.
 3. **Docker Desktop User PATH:** Installed at `C:\Users\gokul\AppData\Local\Programs\DockerDesktop\resources\bin` (in User PATH, not Machine PATH). Existing shells need a restart or PATH prepend.
-4. **Uncommitted Vitest upgrade:** `frontend/package.json`, `frontend/package-lock.json`, `PROJECT_STATUS.md`, and `DEVELOPMENT_LOG.md` have uncommitted changes from the targeted `vitest@^5.1.2` upgrade; `platform-frontend` container image has not yet been rebuilt with the new lockfile.
-5. **Local commit only:** Phase 1 commit `2cb5422` is local on `main`; **not pushed** to `origin`.
+4. **Uncommitted doc updates:** `PROJECT_STATUS.md` and `DEVELOPMENT_LOG.md` updated locally after the frontend Docker rebuild (uncommitted, awaiting instruction).
+5. **Local commits only:** `2cb5422` and `32edc51` are local on `main`; **not pushed** to `origin`.
 6. **Starlette deprecation warning:** `starlette.testclient` warned that using `httpx` is deprecated in favor of `httpx2` (versions installed: `fastapi 0.168.3`, `starlette 1.11.1`, `httpx 0.29.0`). Non-blocking for Phase 1.
 7. **Browser UI visual check not automated:** HTTP fetch confirmed frontend serves the SPA and proxies `/api/v1/health`; manual browser inspection recommended.
 8. **Optional LLM not installed:** Ollama is not installed on the host. Core platform works without any LLM.
-9. **npm allow-scripts notice:** `npm.cmd install` noted `esbuild@0.25.12` postinstall script is not yet covered by `allowScripts` (non-blocking; build and tests pass).
+9. **npm allow-scripts notice:** Host `npm.cmd install` noted `esbuild@0.25.12` postinstall script is not yet covered by `allowScripts` (non-blocking; build and tests pass).

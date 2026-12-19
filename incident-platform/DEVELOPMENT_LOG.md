@@ -129,6 +129,28 @@ User approved the targeted dev-dependency upgrade only (no `--force`, no commit/
 
 ---
 
+## 2026-12-19 — Frontend Docker Rebuild & Stack Verification
+
+Following local commit `32edc51`, rebuilt and recreated **only** the `frontend` service (`backend` and `postgres` untouched):
+
+- Inspected Compose services: `postgres`, `backend`, `frontend`.
+- Commands:
+  - `docker compose build frontend` → **exit 0** (`added 154 packages, and audited 161 packages in 28s` — **`found 0 vulnerabilities`**)
+  - `docker compose up -d --no-deps frontend` → **exit 0** (only `platform-frontend` recreated)
+- Container status (`docker compose ps`):
+  - `platform-postgres`: Up 20 minutes `(healthy)` (`0.0.0.0:5432->5432/tcp`)
+  - `platform-backend`: Up 20 minutes `(healthy)` (`0.0.0.0:8000->8000/tcp`)
+  - `platform-frontend`: Up 16 seconds `(healthy)` (`0.0.0.0:5173->5173/tcp`)
+- `docker exec platform-frontend node -p "require('./node_modules/vitest/package.json').version"` → **`5.1.2`**
+- Live HTTP checks:
+  - `GET http://localhost:5173/` → **HTTP 200** (`<title>the platform</title>` present)
+  - `GET http://localhost:8000/api/v1/health` → **HTTP 200**, `X-Request-ID: 833dffc4-482b-4837-9858-919d6cadc8b7`, `database_status: "not_configured_in_phase_1"`
+  - `GET http://localhost:5173/api/v1/health` → **HTTP 200**, `X-Request-ID: 211b1271-5a7c-412c-b360-8e06ad6e621f`, matching JSON payload via frontend Vite proxy
+- Logs (`docker compose logs --tail=20 frontend backend postgres`): **0 startup errors**. `vite v6.4.6` ready in `872 ms`; PostgreSQL ready; backend returning `200 OK` on health checks.
+- Note: These doc updates were left **uncommitted** and **unpushed**.
+
+---
+
 ## Next Gate
 
-Stopped after targeted Vitest security upgrade. Waiting for explicit user approval to commit the upgrade and/or begin Phase 2 (telemetry models, PostgreSQL schema/migrations, audit model, API skeleton, read-only adapter interface, safety guard).
+Stopped after frontend Docker rebuild and stack verification. Waiting for explicit user approval to start **Phase 2 — Contracts and database**.
