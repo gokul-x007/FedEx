@@ -2,50 +2,62 @@
 
 Read-only, system-agnostic incident root cause analysis platform built for the FedEx x IITM SMART Center Hackathon.
 
-> **Current Phase:** Phase 1 — Foundation (complete, awaiting approval for Phase 2).
-> No telemetry adapters, database entities/migrations, detection algorithms, simulators, failure injector, dependency graph, investigation workflow, or confidence scoring are implemented yet.
+> **Current Phase:** Phase 2 & Phase 2.1 — Contracts, Database Foundation & Integrity Hardening (**complete and verified**; uncommitted in working tree; awaiting local commit and approval before Phase 3).
+> Repository and `platform-backend` container migration head is `0002_integrity_hardening`. Live internal database `platform_internal` (owner role `platform_dev`) remains at `0001_initial_schema` (migration `0002` intentionally not applied). No telemetry adapters, simulators, failure injector, anomaly detection, investigation agents, or frontend dashboard features are implemented yet.
 
 ## Architectural Principles
 
-- **Strictly read-only toward investigated targets.** Target adapters (planned for Phases 2–3) expose only named read operations behind a fail-closed safety guard and audit log.
+- **Strictly read-only toward investigated targets.** Target adapters (planned for Phase 3) expose only named read operations behind a fail-closed safety guard and audit log.
 - **Internal DB vs. target DB separation.** The PostgreSQL container in `docker-compose.yml` is strictly for **the platform's** internal state (incidents, evidence, reports, audit records). It is never an investigated target database.
 - **Deterministic core, optional LLM.** The investigation workflow must run without any LLM. Ollama and Azure OpenAI will be optional explanation providers only.
-- **Evidence integrity.** All future simulator telemetry will be labelled as simulated. Phase 1 reports `database_status: "not_configured_in_phase_1"` because application DB connectivity is intentionally not implemented yet.
+- **Ground-truth isolation.** Evaluation labels must remain outside the live analysis database and inaccessible to diagnosis queries/workflows.
+- **Evidence integrity.** All future simulator telemetry will be labelled as simulated (`is_simulated: true`).
 
 ## Repository Layout
 
 ```text
 incident-platform/
 ├── .env.example               # Local environment configuration template
-├── .gitignore
-├── .dockerignore
-├── docker-compose.yml         # Internal postgres + backend + frontend baseline
-├── README.md                  # Setup and verification instructions
+├── .gitignore                 # Excludes secrets, venvs, node_modules, dist, coverage, backend/build/
+├── .dockerignore              # Excludes secrets, venvs, node_modules, dist, backend/build
+├── docker-compose.yml         # Internal postgres + backend + frontend
+├── README.md                  # Setup, migration, and verification instructions
 ├── PROJECT_STATUS.md          # Phase progress and current status
 ├── DEVELOPMENT_LOG.md         # Chronological engineering log
-├── ARCHITECTURE.md            # Approved target architecture & Phase 1 state
-├── HANDOVER.md                # Teammate / next-session handover notes
+├── ARCHITECTURE.md            # Approved 10-layer architecture & Phase 2.1 ER/constraints
+├── HANDOVER.md                # Comprehensive self-contained handover for teammates / AI agents
 ├── docker/
-│   ├── backend.Dockerfile     # Python 3.13 slim image
+│   ├── backend.Dockerfile     # Python 3.13 slim image (includes alembic/)
 │   └── frontend.Dockerfile    # Node 22 Alpine image
 ├── backend/
-│   ├── pyproject.toml         # Phase 1 dependencies only
+│   ├── pyproject.toml         # FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic, psycopg[binary]
+│   ├── alembic.ini            # Alembic config (path_separator = os; reads DATABASE_URL from env/Settings)
+│   ├── alembic/
+│   │   ├── env.py
+│   │   ├── script.py.mako
+│   │   └── versions/
+│   │       ├── 0001_initial_schema_initial_phase_2_schema.py
+│   │       └── 0002_integrity_hardening_phase_2_1.py
 │   ├── app/
-│   │   ├── main.py            # FastAPI app, CORS, correlation-ID middleware, GET /api/v1/health
+│   │   ├── main.py            # FastAPI app, lifespan, CORS, correlation IDs, live /api/v1/health
 │   │   ├── core/config.py     # Pydantic BaseSettings (secret-safe logging)
-│   │   └── (empty package skeletons for Phases 2–5)
-│   └── tests/test_health.py   # Phase 1 backend pytest suite
+│   │   ├── models/telemetry.py# Validated Pydantic v2 contracts (6 telemetry event types)
+│   │   ├── db/                # base.py, session.py, models.py (10 tables), repositories.py
+│   │   └── (empty package skeletons for Phases 3–5)
+│   └── tests/                 # test_health.py (7), test_telemetry_contracts.py (14), test_database_and_models.py (8)
 ├── frontend/
-│   ├── package.json           # React 19, TypeScript, Vite 6, Tailwind CSS 4, Vitest 3
+│   ├── package.json           # React 19, TypeScript, Vite 6, Tailwind CSS 4, Vitest 5
 │   ├── vite.config.ts         # API proxy (/api -> VITE_PROXY_TARGET or http://127.0.0.1:8000)
 │   ├── tsconfig.json
 │   └── src/
 │       ├── App.tsx            # Minimal live /api/v1/health status shell (no mock data)
-│       └── tests/App.test.tsx # Vitest tests for live status and error handling
+│       └── tests/App.test.tsx # Vitest tests for live status and error handling (2 tests)
 ├── simulators/                # Placeholder (.gitkeep) — Phase 3
 ├── failure-injector/          # Placeholder (.gitkeep) — Phase 3 (isolated from platform)
 └── docs/                      # Placeholder (.gitkeep)
 ```
+
+> Note: `backend/build/` may exist locally from setuptools packaging; it is preserved on disk and ignored via `.gitignore` and `.dockerignore`.
 
 ## Windows / PowerShell Prerequisites & Notes
 
@@ -56,7 +68,7 @@ Verified on this workspace:
 
 ### PowerShell-specific caveats
 1. **`npm.ps1` is blocked by execution policy.** Use `npm.cmd` and `npx.cmd` instead of `npm` / `npx`.
-2. **Windows Application Control policy blocked `backend\.venv\Scripts\pip.exe`.** Invoke Python tooling via the interpreter module form: `.\.venv\Scripts\python.exe -m pip ...` and `.\.venv\Scripts\python.exe -m pytest`.
+2. **Windows Application Control policy blocked `backend\.venv\Scripts\pip.exe`.** Invoke Python tooling via the interpreter module form: `.\.venv\Scripts\python.exe -m pip`, `-m pytest`, and `-m alembic`.
 3. **Docker Desktop PATH:** Per-user Docker Desktop was installed under `C:\Users\gokul\AppData\Local\Programs\DockerDesktop\resources\bin`. Pre-existing terminals opened before installation need a restart or User `PATH` refresh to find `docker`.
 
 ## Running with Docker Compose
@@ -82,15 +94,34 @@ Endpoints when running:
 - Frontend UI: `http://localhost:5173`
 - Backend health API: `http://localhost:8000/api/v1/health`
 - Proxied health API via frontend: `http://localhost:5173/api/v1/health`
-- Internal PostgreSQL container: `localhost:5432` (not yet connected by backend in Phase 1)
+- Internal PostgreSQL container: `localhost:5432`, database `platform_internal`, owner/role `platform_dev` (note: there is no database named `platform_dev`).
 
-Stop the stack:
+## Database Migrations (Alembic)
+
+Current migration status:
+- **Repository head:** `0002_integrity_hardening` (revises `0001_initial_schema`)
+- **Live `platform_internal` DB:** currently at **`0001_initial_schema`** (`0002` has **not** been applied yet)
+- **Running `platform-backend` container:** rebuilt with Phase 2.1 (`alembic heads` → `0002_integrity_hardening (head)`, `alembic current` → `0001_initial_schema`)
+
+Read-only status checks:
 
 ```powershell
-docker compose down
+docker exec platform-backend alembic current
+docker exec platform-backend alembic heads
+docker exec platform-postgres psql -U platform_dev -d platform_internal -c "SELECT * FROM alembic_version;"
 ```
 
-## Running Natively (Without Docker)
+From the host (`backend/`):
+
+```powershell
+$env:ALEMBIC_DATABASE_URL = "postgresql+psycopg://platform_dev:change_me_local_dev_only@localhost:5432/platform_internal"
+.\.venv\Scripts\python.exe -m alembic heads
+.\.venv\Scripts\python.exe -m alembic current
+# Do NOT run upgrade/downgrade against platform_internal without explicit approval:
+# .\.venv\Scripts\python.exe -m alembic upgrade head
+```
+
+## Running Tests & Natively
 
 ### Backend (`backend/`)
 
@@ -101,6 +132,8 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pytest
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 ```
+
+> `tests/test_database_and_models.py` runs real Alembic (`upgrade head` → `downgrade base` → `upgrade head`) and ORM integrity tests against a disposable database (`platform_test_phase2`) on the running PostgreSQL container, then drops it. The backend suite collects **29 tests** (`8` DB + `7` health + `14` telemetry); previously verified Docker run reported **29 passed, 1 external deprecation warning** (`StarletteDeprecationWarning`).
 
 ### Frontend (`frontend/`)
 
@@ -113,7 +146,7 @@ npm.cmd test
 npm.cmd run dev
 ```
 
-## Phase 1 Health Contract
+## Phase 2 Health Contract
 
 `GET /api/v1/health` returns JSON and echoes `X-Request-ID` in the response header:
 
@@ -121,16 +154,18 @@ npm.cmd run dev
 {
   "status": "ok",
   "platform": "the platform",
-  "phase": 1,
+  "phase": 2,
   "request_id": "<uuid4-or-valid-inbound-id>",
   "llm_provider": "none",
-  "database_status": "not_configured_in_phase_1"
+  "database_status": "connected"
 }
 ```
 
+Possible `database_status` values: `"connected"`, `"not_configured"`, `"unavailable"` (when `"unavailable"`, `status` becomes `"degraded"` and no database credentials or DSN details are returned).
+
 ## Documentation Index
 
-- [`PROJECT_STATUS.md`](PROJECT_STATUS.md) — Current phase status, implemented vs. planned matrix, blockers.
+- [`PROJECT_STATUS.md`](PROJECT_STATUS.md) — Current phase status, implemented vs. planned matrix, test results, known gaps.
 - [`DEVELOPMENT_LOG.md`](DEVELOPMENT_LOG.md) — Chronological log of environment checks, commands, and results.
-- [`ARCHITECTURE.md`](ARCHITECTURE.md) — Full approved 10-layer architecture and Phase 1 boundary.
-- [`HANDOVER.md`](HANDOVER.md) — Continuity guide for teammates and future coding agents.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) — Approved 10-layer architecture, ER schema diagram, Phase 2.1 constraints, and safety boundaries.
+- [`HANDOVER.md`](HANDOVER.md) — Comprehensive self-contained continuity guide for teammates and future AI coding agents.

@@ -2,46 +2,106 @@
 
 ## Overview
 
-**the platform** is a read-only, system-agnostic, evidence-driven incident root cause analysis platform. It works deterministically without an LLM; optional LLM providers (Ollama or Azure OpenAI) are restricted strictly to natural-language explanation of completed deterministic results.
+**the platform** (FedEx × IITM SMART Center Incident Intelligence Platform, Team Nexora) is a read-only, system-agnostic, evidence-driven incident root cause analysis platform. It operates deterministically without an LLM; optional LLM providers (Ollama or Azure OpenAI) are restricted strictly to natural-language explanation of completed deterministic results.
+
+> **Naming note:** Code, API responses, and UI currently use `"the platform"` as a neutral placeholder pending explicit confirmation to rename them to `Nexora`.
 
 ## Approved 10-Layer Architecture
 
-| Layer | Responsibility | Phase | Current State (Phase 1) |
+| Layer | Responsibility | Phase | Current State (Phase 2.1 in working tree) |
 | :--- | :--- | :--- | :--- |
-| 1. Target systems | Disposable simulators: Target A (shop API + PostgreSQL, first priority) and Target B (website + API, secondary). Separate failure injector outside platform control. | Phase 3 | Placeholder dirs only |
-| 2. Read-only adapters & safety guard | Named read-only operations (`read_metrics`, `read_logs`, `read_traces`, `read_change_events`, `read_heartbeats`, `read_service_health`), strict allowlist, timeouts, bounded sizes, fail-closed audit logging. No write/exec/SQL/shell methods. | Phase 2–3 | Empty `app/adapters/`, `app/audit/` |
-| 3. Universal telemetry model | Pydantic events (`metric`, `log`, `trace`, `change`, `heartbeat`) with provenance, timezone-aware timestamps, and transparent rejection of invalid payloads. | Phase 2 | Empty `app/models/` |
+| 1. Target systems | Disposable simulators: Target A (shop API + PostgreSQL, first priority) and Target B (website + API, secondary). Separate failure injector outside platform control. | Phase 3 | Placeholder dirs only (`.gitkeep`) |
+| 2. Read-only adapters & safety guard | Named read-only operations (`read_metrics`, `read_logs`, `read_traces`, `read_change_events`, `read_heartbeats`, `read_service_health`), strict allowlist, timeouts, bounded sizes, fail-closed audit logging. No write/exec/SQL/shell methods. | Phase 3 | Empty `app/adapters/`, `app/audit/` (`audit_events` DB table ready) |
+| 3. Universal telemetry model | Pydantic v2 contracts (`metric`, `log`, `trace`, `heartbeat`, `service_health`, `change`) with provenance, UTC timezone-aware timestamps, finite numeric metrics, secret-key rejection. | Phase 2 | **Implemented** (`app/models/telemetry.py`, uncommitted) |
 | 4. Anomaly detection | Rolling median/MAD per `(target, service, metric)` baseline, min sample count, separate missing-signal detection, what-changed detection. | Phase 4 | Empty `app/detection/` |
-| 5. Dependency discovery | NetworkX directed graph built primarily from OpenTelemetry trace spans with explicit simulator-config fallback and edge provenance. | Phase 4 | Empty `app/graph/` |
+| 5. Dependency discovery | NetworkX directed graph built primarily from OpenTelemetry trace spans with explicit simulator-config fallback and edge provenance. | Phase 4 | Empty `app/graph/` (`dependency_edges` DB table ready) |
 | 6. Investigation workflow | LangGraph deterministic workflow: Investigator → Correlator → Candidate Generator → What-If Verifier → Challenger. | Phase 5 | Empty `app/investigation/` |
 | 7. What-if verification & confidence engine | Fixed weighted formula (`0.30*metric_correlation + 0.25*temporal_order + 0.25*dependency_relation + 0.20*log_trace_evidence`), documented 0–1 rubrics, calibration metadata, abstention (`inconclusive`). | Phase 5 | Empty `app/confidence/` |
-| 8. Diagnosis report | Persisted structured report with supporting/contradicting evidence IDs, alternatives ruled out, timeline, blast radius, formula/calibration versions, simulated-vs-live label, optional LLM explanation metadata. | Phase 2, 5 | Not implemented |
-| 9. Optional Level 2 advisory package | Remediation recommendations, risk/impact, validation, rollback, human approval decision recording only (never executes changes). | Phase 7 (post-approval) | Not implemented |
-| 10. React dashboard | Incident list, timeline replay, Cytoscape.js graph, report/evidence views, score breakdown, read-only audit proof panel. | Phase 6 (shell in Phase 1) | Minimal live `/api/v1/health` shell |
+| 8. Diagnosis report | Persisted structured report with supporting/contradicting evidence IDs, alternatives ruled out, timeline, blast radius, formula/calibration versions, simulated-vs-live label, optional LLM explanation metadata. | Phase 2 / 5 | `reports` table & repository ready; generation in Phase 5 |
+| 9. Optional Level 2 advisory package | Remediation recommendations, risk/impact, validation, rollback, human approval decision recording only (never executes changes). | Phase 7 (post-approval) | `approval_decisions` table & repository ready; API/UI deferred |
+| 10. React dashboard | Incident list, timeline replay, Cytoscape.js graph, report/evidence views, score breakdown, read-only audit proof panel. | Phase 6 | Minimal live `/api/v1/health` shell |
 
-## Phase 1 Runtime Topology
+## Current Runtime Topology vs. Repository State
 
 ```mermaid
 flowchart LR
-    User["Developer Browser / curl"] -->|"http://localhost:5173"| FE["platform-frontend\n(Vite 6 + React 19 + Tailwind 4)"]
-    User -->|"http://localhost:8000"| BE["platform-backend\n(FastAPI + Uvicorn, Python 3.13)"]
+    User["Developer Browser / curl"] -->|"http://localhost:5173"| FE["platform-frontend\n(Vite 6.4.6 + React 19 + Tailwind 4)"]
+    User -->|"http://localhost:8000"| BE["platform-backend\n(FastAPI 0.168.3 + SQLAlchemy 2.0.59 + Alembic 1.20.1)\nImage current: 0002_integrity_hardening (head)"]
     FE -->|"/api proxy -> http://backend:8000"| BE
-    PG["platform-postgres\n(postgres:16-alpine, :5432)\nPlatform Internal DB ONLY"]
-    BE -.->|"No DB connection yet\n(Scheduled for Phase 2)"| PG
+    PG["platform-postgres\n(postgres:16-alpine, :5432)\nDB: platform_internal (owner: platform_dev)\nCurrent schema: 0001_initial_schema"]
+    BE -->|"SELECT 1 probe via psycopg3"| PG
 ```
+
+- **Host repository migration head:** `0002_integrity_hardening` (revises `0001_initial_schema`).
+- **Live `platform_internal` database:** remains at `0001_initial_schema` (`0002` has **not** been applied).
+- **Running `platform-backend` container:** rebuilt with Phase 2.1 (`alembic heads` → `0002_integrity_hardening (head)`, `alembic current` → `0001_initial_schema`).
+
+## Internal Database Schema (10 Tables — Head: `0002_integrity_hardening`)
+
+All tables use UUID primary keys, timezone-aware `created_at` / `updated_at` timestamps, and deterministic constraint/index names managed by Alembic (`0001_initial_schema` → `0002_integrity_hardening`).
+
+```mermaid
+erDiagram
+    targets ||--o{ services : has
+    targets ||--o{ telemetry_events : emits
+    targets ||--o{ dependency_edges : maps
+    targets ||--o{ incidents : scopes
+    targets ||--o{ audit_events : logs
+    services ||--o{ telemetry_events : produces
+    services ||--o{ dependency_edges : "source / dest"
+    incidents ||--o{ hypotheses : investigates
+    incidents ||--o{ evidence : collects
+    incidents ||--o{ reports : generates
+    incidents ||--o{ audit_events : records
+    incidents ||--o{ approval_decisions : tracks
+    hypotheses ||--o{ evidence : linked_to
+    telemetry_events ||--o{ evidence : cited_by
+    reports ||--o{ approval_decisions : reviewed_by
+```
+
+### Phase 2 Baseline Constraints (`0001_initial_schema`)
+- `targets`: unique `slug`; `incidents` use `ON DELETE RESTRICT` to prevent silently wiping historical incidents.
+- `services`: unique `(target_id, name)`; `ON DELETE CASCADE` from `targets`.
+- `telemetry_events`: unique `event_id` (contract idempotency); CHECK `event_type` (6 valid types); composite indexes `(target_id, event_type, occurred_at)` and `(target_id, service_id, occurred_at)`; `JSONB` for `provenance` and `payload`.
+- `dependency_edges`: unique `(target_id, source_service_id, destination_service_id, provenance)`; CHECK prevents self-edges and bounds `confidence` to `[0, 1]`.
+- `hypotheses`: unique `(incident_id, title)`; CHECK `status` and `raw_score` in `[0, 1]`.
+- `evidence`: CHECK `stance`; `ON DELETE RESTRICT` on `telemetry_event_id` to preserve auditability of cited source events.
+- `reports`: unique `(incident_id, version)`; CHECK `version >= 1`, `diagnosis_status IN ('diagnosed', 'inconclusive')`, `confidence_score` in `[0, 1]`.
+- `audit_events`: CHECK `scope IN ('target_operation', 'platform_internal')` and CHECK `category` separating `target_read_attempt`, `target_read_success`, `target_read_failure`, `target_write_blocked`, `target_write_success`, and `internal_db_write`.
+- `approval_decisions`: CHECK `decision IN ('approved', 'rejected', 'deferred')`; record-keeping only.
+
+### Phase 2.1 Cross-Record Integrity Hardening (`0002_integrity_hardening`)
+- **Preflight guard:** `_assert_no_legacy_inconsistencies()` executes a PostgreSQL `DO $$ ... END $$;` block checking 9 invariants before any DDL runs, aborting migration `0002` if legacy rows violate them.
+- **Denormalized `target_id` (backfilled, `NOT NULL`, indexed):** added to `hypotheses` (`ix_hypotheses_target_id`) and `evidence` (`ix_evidence_target_id`).
+- **Composite unique keys:** `uq_services_id_target_id`, `uq_telemetry_events_id_target_id`, `uq_incidents_id_target_id`, `uq_hypotheses_id_incident_id`, `uq_hypotheses_id_target_id`, `uq_reports_id_incident_id`.
+- **11 composite cross-record foreign keys** ensuring all linked entities share the same `target_id` or `incident_id` (using PostgreSQL column-scoped `ON DELETE SET NULL (<col>)` where optional links must nullify only the reference column, not `target_id`/`incident_id`):
+  - `telemetry_events.(service_id, target_id)` → `services.(id, target_id)` (`SET NULL (service_id)`)
+  - `dependency_edges.(source_service_id, target_id)` → `services.(id, target_id)` (`CASCADE`)
+  - `dependency_edges.(destination_service_id, target_id)` → `services.(id, target_id)` (`CASCADE`)
+  - `hypotheses.(incident_id, target_id)` → `incidents.(id, target_id)` (`CASCADE`)
+  - `hypotheses.(suspected_service_id, target_id)` → `services.(id, target_id)` (`SET NULL (suspected_service_id)`)
+  - `evidence.(incident_id, target_id)` → `incidents.(id, target_id)` (`CASCADE`)
+  - `evidence.(hypothesis_id, incident_id)` → `hypotheses.(id, incident_id)` (`SET NULL (hypothesis_id)`)
+  - `evidence.(telemetry_event_id, target_id)` → `telemetry_events.(id, target_id)` (`RESTRICT`)
+  - `reports.(selected_hypothesis_id, incident_id)` → `hypotheses.(id, incident_id)` (`SET NULL (selected_hypothesis_id)`)
+  - `audit_events.(incident_id, target_id)` → `incidents.(id, target_id)` (`SET NULL (incident_id)`)
+  - `approval_decisions.(report_id, incident_id)` → `reports.(id, incident_id)` (`SET NULL (report_id)`)
+- **Additional CHECK constraints:**
+  - `incidents`: `valid_window` (`window_end IS NULL OR window_end >= window_start`)
+  - `audit_events`: `incident_requires_target` (`incident_id IS NULL OR target_id IS NOT NULL`)
+- **ORM & Repository alignment:** `app/db/models.py` specifies explicit `foreign_keys=...` and `passive_deletes=True`; `app/db/repositories.py` validates cross-record ownership and raises `RelationshipIntegrityError` (note: not yet re-exported from `app/db/__init__.py`).
 
 ## Non-Negotiable Safety Boundaries
 
-1. **Read-only target boundary:** The platform must never contain routes, credentials, APIs, adapter methods, or network paths capable of mutating an investigated target or triggering the failure injector.
-2. **Internal DB vs. target DB separation:** `platform-postgres` (`incident-platform_postgres_internal_data` volume) stores **only** the platform's internal records (incidents, evidence, reports, audit events). Writes to `platform-postgres` are internal operations and must never be conflated with target writes.
-3. **Audit truthfulness:** Audit records (Phase 2+) must separately track target read attempts, successful target reads, failed target reads, blocked target-write attempts, and successful target writes (a critical failure). No fabricated audit records.
-4. **Ground-truth isolation:** Evaluation labels must stay outside the live analysis database / inaccessible to the diagnosis pipeline.
-5. **LLM isolation:** `LLM_PROVIDER=none` is the default. Optional Ollama or Azure OpenAI integrations cannot select diagnoses, alter evidence IDs, assign confidence scores, override `inconclusive`, or call tools.
-6. **Secret hygiene:** `Settings` uses `SecretStr` for credentials (`database_url`, `azure_openai_api_key`). Startup logs emit only `public_summary()`.
-7. **Simulated telemetry labelling:** Any simulator-generated telemetry added in Phase 3+ must preserve source identity and be clearly marked as simulated.
+1. **Read-only target boundary:** No target mutation, generic HTTP request, shell execution, arbitrary SQL, deployment, or remediation interface exists anywhere in the platform.
+2. **Internal DB vs. target DB separation:** `platform-postgres` (`platform_internal` database, owner `platform_dev`) stores **only** the platform's internal state. Internal writes are recorded under `scope='platform_internal'` / `category='internal_db_write'` and are never conflated with target writes.
+3. **Ground-truth isolation:** Zero ground-truth label columns exist in `Base.metadata` or any live table, and zero ground-truth accessors exist on repositories (verified by automated test).
+4. **Secret hygiene:** `Settings` wraps `database_url` and `azure_openai_api_key` in `SecretStr`. Engine connectivity errors log only exception class names. Telemetry contracts reject explicit credential keys in labels/payloads.
+5. **LLM isolation:** `LLM_PROVIDER=none` is the default. Optional LLM explanation providers remain unimplemented until Phase 5 and will be strictly non-authoritative.
+6. **Simulated telemetry labelling:** `TelemetryProvenance.is_simulated` and `telemetry_events.is_simulated` preserve simulated vs. live identity.
 
-## Phase 1 API Surface
+## Current API Surface
 
-- `GET /api/v1/health` — Returns `status`, `platform`, `phase`, `request_id` (also in `X-Request-ID` header), `llm_provider`, and `database_status` (`"not_configured_in_phase_1"`).
+- `GET /api/v1/health` — Returns `status` (`"ok"` | `"degraded"`), `platform` (`"the platform"`), `phase` (`2`), `request_id` (also in `X-Request-ID`), `llm_provider`, and real `database_status` (`"connected"` | `"not_configured"` | `"unavailable"`).
 
-No incident, ingestion, collection, analysis, command, or mutation routes exist in Phase 1.
+No incident, ingestion, collection, analysis, command, or mutation routes are exposed yet.

@@ -5,6 +5,7 @@
 **/.venv
 **/__pycache__
 **/.pytest_cache
+backend/build
 **/node_modules
 **/dist
 **/*.log

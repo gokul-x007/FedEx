@@ -1,80 +1,237 @@
 # Handover Guide
 
-This document enables another teammate or AI coding agent to continue development from Phase 1 without access to the prior conversation.
+This document is a **self-contained handover** for a teammate or AI coding agent continuing the **FedEx × IITM SMART Center Incident Intelligence Platform (Team Nexora)** without access to prior conversations.
 
-## 1. Current State (Read This First)
+---
 
-- **Location:** `C:\FedEx\incident-platform\` (never place project files directly in `C:\FedEx\`).
-- **Git:** Branch `main`, remote `origin: https://github.com/gokul-x007/FedEx.git`, **no commits yet**. All Phase 1 files are currently untracked.
-- **Completed phase:** **Phase 1 — Foundation** only.
-- **Phase gate:** **STOPPED awaiting explicit user approval before starting Phase 2.** Do not start Phase 2 without explicit confirmation from the user.
-- **Product naming rule:** Always refer to the product as `"the platform"`. Do not invent a brand/agent name.
+## 1. Executive Snapshot (Read First)
 
-## 2. Running Stack Right Now
+- **Repository root:** `C:\FedEx\incident-platform\` (inside git repo `C:\FedEx`). **Never** place project files directly in `C:\FedEx\`.
+- **Product naming:** Code, API responses, and UI currently use neutral placeholder `"the platform"` (Team: `Nexora`). Do **not** rename code/API/UI unless the user explicitly approves.
+- **Git state:**
+  - Branch: `main`, tracking `origin/main` (`https://github.com/gokul-x007/FedEx.git`).
+  - **All 3 Phase 1 commits are pushed to `origin/main`:**
+    1. `2cb5422` — `Phase 1: establish incident-platform foundation`
+    2. `32edc51` — `Security: upgrade Vitest and resolve npm advisories`
+    3. `242d93e` — `Docs: record frontend Docker rebuild and verification`
+  - **Phase 2 and Phase 2.1 are implemented in the working tree, uncommitted and unpushed.**
+  - Documentation and ignore-rule cleanup (`.gitignore`, `.dockerignore`, and the 5 markdown docs) are also **uncommitted**.
+- **Migration state (critical — do not confuse these three states):**
+  - **Host repository head (`alembic heads`):** `0002_integrity_hardening` (revises `0001_initial_schema`).
+  - **Live internal DB `platform_internal` (owner/role `platform_dev`):** **`0001_initial_schema`** — migration `0002` has **NOT** been applied. (Note: there is **no** database named `platform_dev`; `platform_dev` is the PostgreSQL user/role.)
+  - **Running `platform-backend` Docker container:** rebuilt with Phase 2.1 (`alembic heads` → `0002_integrity_hardening (head)`, `alembic current` → `0001_initial_schema`).
+- **Test state:**
+  - **Backend (`.\.venv\Scripts\python.exe -m pytest`):** **`30 passed, 0 failed, 0 skipped, 1 warning in 12.33s`** (`9` in `test_database_and_models.py` including `test_migration_0002_preflight_aborts_and_preserves_legacy_data`, `7` in `test_health.py`, `14` in `test_telemetry_contracts.py`; warning is external `StarletteDeprecationWarning` on `httpx` vs `httpx2`).
+  - **Frontend (`platform-frontend` container):** `tsc --noEmit` exit `0`, `npm run build` exit `0`, `npm test` **`2 passed`** (`vitest v5.1.2`). (On the Windows host, `tsc --noEmit` passes, while `rollup.win32-x64-msvc.node` is blocked by Windows Application Control.)
+  - Disposable test databases (`platform_test_phase2`, `platform_test_phase2_preflight`) were created and dropped cleanly; `platform_internal` remains untouched at `0001_initial_schema`.
+- **Phase gate:** **Phase 2 & Phase 2.1 are complete and verified (uncommitted). Phase 3 has NOT started.** Do not implement Phase 3 without explicit user approval.
 
-At the end of Phase 1 verification, the Docker Compose stack was left **up and healthy**:
+---
 
-- `platform-postgres` (`postgres:16-alpine`, PostgreSQL `16.16`) — `localhost:5432` (**internal platform DB only; not yet connected by backend**)
-- `platform-backend` (FastAPI `0.168.3`, Python `3.13`) — `http://localhost:8000/api/v1/health`
-- `platform-frontend` (React `19`, Vite `6.4.6`, Tailwind CSS `4`) — `http://localhost:5173` (proxies `/api` → `http://backend:8000`)
+## 2. Project Architecture & Safety Boundaries
 
-Check status at any time (if `docker` is not on your shell's PATH, prepend `C:\Users\gokul\AppData\Local\Programs\DockerDesktop\resources\bin`):
+Target 10-layer architecture (details in [`ARCHITECTURE.md`](ARCHITECTURE.md)):
 
-```powershell
-cd C:\FedEx\incident-platform
-docker compose ps
+1. Target systems (Phase 3 — placeholder dirs only; Target A shop API + Postgres first, Target B second, isolated failure injector outside platform control)
+2. Read-only adapters & safety guard (Phase 3 — empty `app/adapters/`, `app/audit/`; DB `audit_events` model ready)
+3. Universal telemetry contracts (Phase 2 — **implemented**, `app/models/telemetry.py`)
+4. Anomaly detection (Phase 4 — empty `app/detection/`)
+5. Dependency discovery with NetworkX (Phase 4 — empty `app/graph/`; `dependency_edges` DB table ready)
+6. LangGraph deterministic investigation workflow (Phase 5 — empty `app/investigation/`)
+7. What-if verification & deterministic confidence engine (Phase 5 — empty `app/confidence/`; fixed formula `0.30*metric_correlation + 0.25*temporal_order + 0.25*dependency_relation + 0.20*log_trace_evidence`)
+8. Diagnosis report (Phase 2/5 — `reports` table & repository ready; generation in Phase 5)
+9. Optional Level 2 advisory / approval package (Phase 7 post-approval — `approval_decisions` table & repository ready; record-keeping only)
+10. React dashboard (Phase 6 — minimal live `/api/v1/health` shell currently)
+
+### Non-Negotiable Security & Integrity Rules
+- **Strictly read-only toward investigated targets:** Never introduce target mutation, generic HTTP request, shell execution, arbitrary SQL, deployment, or remediation interfaces.
+- **Internal DB vs. target DB separation:** `platform-postgres` (`platform_internal`) stores **only** the platform's internal state. Internal writes use `scope='platform_internal'` / `category='internal_db_write'`.
+- **Ground-truth isolation:** Never add ground-truth label columns (`ground_truth`, `true_cause`, `expected_cause`, `expected_label`, `scenario_label`) to live tables or repositories (enforced by `test_ground_truth_labels_are_isolated_from_schema_and_repos`).
+- **Secret hygiene:** `Settings` wraps `database_url` and `azure_openai_api_key` in `SecretStr`. Never log DSNs/credentials. Telemetry contracts recursively reject secret-bearing keys in `labels` and `payload`.
+- **LLM isolation:** Default `LLM_PROVIDER=none`. Optional Ollama/Azure OpenAI providers (Phase 5) may only explain completed deterministic results — never select diagnoses, alter evidence IDs, assign confidence, override `inconclusive`, or call tools.
+- **Evidence honesty:** Never fabricate telemetry, audit records, or test results. Clearly label simulator telemetry with `is_simulated=True`. Never claim a command or test passed unless actually executed.
+
+---
+
+## 3. Verified Technology Versions
+
+| Layer | Technology / Package | Exact Version |
+| :--- | :--- | :--- |
+| Host Python | Python | `3.13.15` (venv at `backend/.venv`, pip `26.3.1`) |
+| Backend API | `fastapi` / `starlette` / `uvicorn` | `0.168.3` / `1.11.1` / `0.58.0` |
+| Contracts / Config | `pydantic` / `pydantic-settings` | `2.14.4` / `2.16.4` |
+| ORM / Migrations / Driver | `SQLAlchemy` / `alembic` / `psycopg` + `psycopg-binary` | `2.0.59` / `1.20.1` / `3.3.10` |
+| Backend Tests | `pytest` / `httpx` | `9.2.0` / `0.29.0` |
+| Database | PostgreSQL (Docker) | `postgres:16-alpine` (PostgreSQL `16.16`) |
+| Host Node / npm | Node.js / `npm.cmd` | `v24.19.0` / `11.17.0` |
+| Frontend Core | `react` / `react-dom` / `typescript` / `vite` | `^19.0.0` / `^19.0.0` / `^5.7.3` / `^6.1.0` (`6.4.6` resolved) |
+| Frontend Styling / Tests | `tailwindcss` / `vitest` | `^4.0.0` / `^5.1.2` (`5.1.2` resolved, `0` npm audit vulnerabilities) |
+| Containers | Docker / Docker Compose | `29.10.2` / `v5.8.1` (WSL 2 backend, `linux/x86_64`) |
+| Optional LLM | Ollama | Not installed locally (`LLM_PROVIDER=none`) |
+
+---
+
+## 4. Repository Structure
+
+```text
+C:\FedEx\incident-platform\
+├── .dockerignore              # Excludes .git, .env, **/.venv, **/__pycache__, **/.pytest_cache, backend/build, **/node_modules, **/dist, **/*.log, postgres_data
+├── .env.example               # Template only (no .env file exists on disk)
+├── .gitignore                 # Excludes .env*, *.pem, *.key, venvs, caches, *.egg-info/, backend/build/, node_modules/, dist/, coverage/, *.tsbuildinfo, *.log, postgres_data/
+├── docker-compose.yml         # Services: postgres (:5432), backend (:8000), frontend (:5173)
+├── README.md                  # Setup, migration, and verification instructions
+├── PROJECT_STATUS.md          # Phase status, implemented/planned matrix, known gaps
+├── DEVELOPMENT_LOG.md         # Chronological log of inspections, changes, and results
+├── ARCHITECTURE.md            # 10-layer architecture, ER diagram, Phase 2.1 constraints
+├── HANDOVER.md                # This self-contained handover document
+├── docker/
+│   ├── backend.Dockerfile     # python:3.13-slim (copies pyproject.toml, alembic.ini, alembic/, app/)
+│   └── frontend.Dockerfile    # node:22-alpine (Vite dev server on :5173)
+├── backend/
+│   ├── pyproject.toml         # Phase 2 deps + dev extras (pytest, httpx)
+│   ├── alembic.ini            # path_separator = os; version_path_separator = os
+│   ├── alembic/
+│   │   ├── env.py             # Reads ALEMBIC_DATABASE_URL, config attribute override, or Settings.database_url
+│   │   ├── script.py.mako
+│   │   └── versions/
+│   │       ├── 0001_initial_schema_initial_phase_2_schema.py
+│   │       └── 0002_integrity_hardening_phase_2_1.py
+│   ├── build/                 # Generated setuptools output (19 files) — PRESERVED, ignored in git & docker
+│   ├── app/
+│   │   ├── main.py            # FastAPI app (phase=2, lifespan engine disposal, CORS, X-Request-ID, GET /api/v1/health)
+│   │   ├── core/config.py     # Settings (SecretStr for database_url & azure_openai_api_key; public_summary())
+│   │   ├── models/
+│   │   │   ├── __init__.py
+│   │   │   └── telemetry.py   # 6 discriminated Pydantic v2 contracts + UTC & secret-key validators
+│   │   ├── db/
+│   │   │   ├── __init__.py    # Exports Base, models, repos, RecordNotFoundError, session helpers (missing RelationshipIntegrityError)
+│   │   │   ├── base.py        # DeclarativeBase + NAMING_CONVENTION + TimestampMixin
+│   │   │   ├── session.py     # Pooled engine, get_db_session(), check_database_connectivity(), dispose_engine()
+│   │   │   ├── models.py      # 10 ORM models with Phase 2.1 composite UQs/FKs, target_id, CHECK constraints
+│   │   │   └── repositories.py# 10 parameterized repos + RecordNotFoundError + RelationshipIntegrityError
+│   │   └── adapters/, api/, audit/, confidence/, detection/, graph/, investigation/, llm/  # Empty Phase 3–5 skeletons
+│   └── tests/
+│       ├── test_health.py               # 7 tests (explicit database_url=None on non-DB tests)
+│       ├── test_telemetry_contracts.py  # 14 tests
+│       └── test_database_and_models.py  # 8 tests (disposable DB platform_test_phase2)
+├── frontend/
+│   ├── package.json, package-lock.json, vite.config.ts, tsconfig.json, index.html
+│   └── src/
+│       ├── App.tsx, index.css, main.tsx, vite-env.d.ts
+│       └── tests/ (setup.ts, App.test.tsx — 2 tests)
+├── simulators/ (shop-api/, website-api/, database/ — .gitkeep only)
+├── failure-injector/ (.gitkeep only)
+└── docs/ (.gitkeep only)
 ```
 
-## 3. Environment Gotchas on This Machine
+---
 
-1. **Docker Desktop PATH:** Installed per-user at `C:\Users\gokul\AppData\Local\Programs\DockerDesktop\resources\bin` (User PATH only). Open a new terminal or prepend it to `$env:Path`.
-2. **Windows Application Control blocks `backend\.venv\Scripts\pip.exe`:** Always run backend tools via the interpreter:
+## 5. Exact Git Status Snapshot (Before Next Action)
+
+- **Branch:** `main` == `origin/main` (`242d93e`)
+- **Modified tracked files (11):**
+  `ARCHITECTURE.md`, `DEVELOPMENT_LOG.md`, `HANDOVER.md`, `PROJECT_STATUS.md`, `README.md`, `backend/app/db/__init__.py`, `backend/app/main.py`, `backend/app/models/__init__.py`, `backend/pyproject.toml`, `backend/tests/test_health.py`, `docker/backend.Dockerfile`
+- **Untracked files/dirs (9 after ignoring `backend/build/`):**
+  `backend/alembic.ini`, `backend/alembic/`, `backend/app/db/base.py`, `backend/app/db/models.py`, `backend/app/db/repositories.py`, `backend/app/db/session.py`, `backend/app/models/telemetry.py`, `backend/tests/test_database_and_models.py`, `backend/tests/test_telemetry_contracts.py`
+- **Ignored generated directory:** `backend/build/` (19 files preserved on disk; excluded by `.gitignore` and `.dockerignore`).
+
+---
+
+## 6. Windows / PowerShell Gotchas
+
+1. **Docker Desktop PATH:** Installed per-user at `C:\Users\gokul\AppData\Local\Programs\DockerDesktop\resources\bin` (User PATH only). If `docker` is unrecognized, prepend it:
+   ```powershell
+   $env:Path = "C:\Users\gokul\AppData\Local\Programs\DockerDesktop\resources\bin;$env:Path"
+   ```
+2. **Windows Application Control blocks `backend\.venv\Scripts\pip.exe`:** Always invoke Python tools via the interpreter:
    ```powershell
    .\.venv\Scripts\python.exe -m pip install ...
    .\.venv\Scripts\python.exe -m pytest
+   .\.venv\Scripts\python.exe -m alembic ...
    ```
 3. **PowerShell blocks `npm.ps1`:** Always use `npm.cmd` and `npx.cmd`.
-4. **Optional LLM:** Ollama is not installed on this host. Keep `LLM_PROVIDER=none` as the default.
-5. **Dev dependency advisories:** `npm.cmd install` reported 3 vulnerabilities (1 moderate, 2 critical) in npm packages. Inspect with `npm.cmd audit` before changing versions.
-6. **Starlette warning:** `test_health.py` emits 1 `StarletteDeprecationWarning` about `httpx` vs `httpx2` in `starlette.testclient`.
+4. **Git author email note:** `2cb5422` and `32edc51` used `gokulchitra2007@gmil.com`; `242d93e` used `gokulchitra2007@gmail.com`. Do not rewrite pushed history.
+5. **External pytest warning:** `StarletteDeprecationWarning: Using httpx with starlette.testclient is deprecated; install httpx2 instead.` Non-blocking.
 
-## 4. Exact Verification Commands
+---
 
-Backend (`C:\FedEx\incident-platform\backend`):
+## 7. Operational & Testing Commands
+
+### Docker Compose (from `C:\FedEx\incident-platform`)
 ```powershell
-.\.venv\Scripts\python.exe -m pytest
-```
-Expected result (verified): `6 passed, 1 warning`.
+docker compose ps
+docker compose logs --tail=20 postgres backend frontend
+docker compose config
 
-Frontend (`C:\FedEx\incident-platform\frontend`):
+# Read-only DB & container migration checks
+docker exec platform-postgres psql -U platform_dev -d platform_internal -c "\l"
+docker exec platform-postgres psql -U platform_dev -d platform_internal -c "\dt"
+docker exec platform-postgres psql -U platform_dev -d platform_internal -c "SELECT * FROM alembic_version;"
+docker exec platform-backend alembic current
+docker exec platform-backend alembic heads
+docker exec platform-backend ls -la /app/backend/alembic/versions
+
+# Rebuild backend ONLY when explicitly approved (brings container from 0001 -> 0002):
+# docker compose build backend
+# docker compose up -d --no-deps backend
+```
+
+### Live Health Checks
+```powershell
+Invoke-WebRequest http://localhost:8000/api/v1/health -UseBasicParsing
+Invoke-WebRequest http://localhost:5173/ -UseBasicParsing
+Invoke-WebRequest http://localhost:5173/api/v1/health -UseBasicParsing
+```
+Expected `/api/v1/health`: HTTP `200`, `phase: 2`, `status: "ok"`, `platform: "the platform"`, `llm_provider: "none"`, `database_status: "connected"`.
+
+### Backend Tests & Migrations (from `C:\FedEx\incident-platform\backend`)
+```powershell
+# Safe read-only checks
+.\.venv\Scripts\python.exe -m pytest --collect-only -q
+.\.venv\Scripts\python.exe -m alembic heads
+
+# Full integration suite (creates & drops disposable DB platform_test_phase2 on localhost:5432)
+.\.venv\Scripts\python.exe -m pytest
+
+# Host DB migration status (read-only)
+$env:ALEMBIC_DATABASE_URL = "postgresql+psycopg://platform_dev:change_me_local_dev_only@localhost:5432/platform_internal"
+.\.venv\Scripts\python.exe -m alembic current
+```
+
+### Frontend Checks (from `C:\FedEx\incident-platform\frontend`)
 ```powershell
 npx.cmd tsc --noEmit
 npm.cmd run build
 npm.cmd test
-```
-Expected result (verified): exit 0, `2 passed`.
-
-Docker (`C:\FedEx\incident-platform`):
-```powershell
-docker compose config
-docker compose ps
-Invoke-WebRequest http://localhost:8000/api/v1/health -UseBasicParsing
-Invoke-WebRequest http://localhost:5173/api/v1/health -UseBasicParsing
+npm.cmd audit
 ```
 
-## 5. Planned Next Step: Phase 2 — Contracts & Database (Wait for Approval)
+---
 
-When the user explicitly approves Phase 2, implement:
+## 8. Outstanding Gaps & Recommended Next Steps (Require Explicit User Approval)
 
-1. Universal Pydantic telemetry event models (`metric`, `log`, `trace`, `change`, `heartbeat`) with strict validation, provenance, timezone-aware timestamps, and secret exclusion.
-2. SQLAlchemy + Alembic migrations targeting **the platform's internal** PostgreSQL database (`platform-postgres`), with entities: `targets`, `services`, `telemetry_events`, `dependency_edges`, `incidents`, `hypotheses`, `evidence`, `reports`, `audit_events`, `approval_decisions`. Keep ground-truth labels outside the live analysis DB.
-3. Update `GET /api/v1/health` to perform an actual read-only internal DB connectivity check (distinguishing internal DB health from target connectivity).
-4. Audit model separating target read attempts, successful target reads, failed target reads, blocked target-write attempts, successful target writes, and platform-internal DB writes.
-5. FastAPI v1 route skeleton (Pydantic request/response models, validation, correlation IDs, zero generic command/exec/mutation routes).
-6. Read-only adapter interface (`read_metrics`, `read_logs`, `read_traces`, `read_change_events`, `read_heartbeats`, `read_service_health`) and fail-closed safety guard abstraction.
-7. Phase 2 tests: invalid telemetry rejection, DB persistence & migrations, API validation, write-method rejection, audit recording, internal-vs-target write separation.
+### A. Before Starting Phase 3 (Finish Phase 2 / 2.1)
+1. **Add migration `0002` preflight regression test** in `backend/tests/test_database_and_models.py`: upgrade a disposable DB to `0001_initial_schema`, seed inconsistent legacy rows (e.g., cross-target `telemetry_events` or invalid incident window), assert `command.upgrade(cfg, "0002_integrity_hardening")` raises/aborts before DDL, and confirm the legacy rows and `0001` revision are preserved intact.
+2. **Export `RelationshipIntegrityError`** from `backend/app/db/__init__.py` (`__all__`) alongside `RecordNotFoundError`.
+3. **Rebuild `platform-backend` Docker image** (and recreate only `backend`) so the container contains `0002_integrity_hardening` and Phase 2.1 code.
+4. **Re-run backend pytest suite** (expect all tests green; record exact count and output).
+5. **Apply `0002_integrity_hardening` to `platform_internal`** only after explicit approval, then verify `alembic current` (`0002_integrity_hardening (head)`) and `alembic check` (`No new upgrade operations detected.`).
+6. **Commit Phase 2 / 2.1 locally** (and push only when explicitly approved).
+7. **Confirm naming:** whether to keep `"the platform"` or formally rename to `Nexora`.
 
-### Reminders for Later Phases
-- **Phase 3 priority:** Build and validate **Target A** (shop API + PostgreSQL + DB connection exhaustion scenario) end to end before implementing Target B.
-- **No fabricated data:** Never claim a test passed without running it, never fake audit records or telemetry, and label simulator telemetry clearly as simulated.
-- **Update docs at every phase gate:** Keep `PROJECT_STATUS.md`, `DEVELOPMENT_LOG.md`, `ARCHITECTURE.md`, `HANDOVER.md`, and `README.md` synchronized with actual implementation and test output.
+### B. Phase 3 — Simulators & Read-Only Adapters (Do Not Start Without Approval)
+1. Prioritize **Target A** (shop API + separate PostgreSQL simulator DB) with Prometheus-compatible metrics, structured logs, OpenTelemetry traces, heartbeats, and change events.
+2. Implement **database connection exhaustion** scenario first.
+3. Build an operationally **isolated failure injector** (no platform routes, credentials, or network access to injector controls).
+4. Implement pluggable read-only adapters (`read_metrics`, `read_logs`, `read_traces`, `read_change_events`, `read_heartbeats`, `read_service_health`) and a fail-closed safety guard logging to `audit_events`.
+5. Validate normal traffic, external fault injection, blocked write attempts, and audit separation before implementing Target B (website + API).
+
+---
+
+## 9. Hard Rules for the Next Agent
+
+- Do **not** delete `backend/build/` unless the user asks.
+- Do **not** modify pushed commits (`2cb5422`, `32edc51`, `242d93e`).
+- Do **not** apply migration `0002` to `platform_internal` or rebuild containers without approval.
+- Do **not** start Phase 3 until Phase 2 / 2.1 is explicitly closed and approved.
+- Keep `README.md`, `ARCHITECTURE.md`, `PROJECT_STATUS.md`, `DEVELOPMENT_LOG.md`, and `HANDOVER.md` synchronized with actual verified state at every gate.

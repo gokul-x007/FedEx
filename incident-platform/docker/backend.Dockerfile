@@ -7,6 +7,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1
 
 COPY backend/pyproject.toml /app/backend/pyproject.toml
+COPY backend/alembic.ini /app/backend/alembic.ini
+COPY backend/alembic /app/backend/alembic
 COPY backend/app /app/backend/app
 
 RUN pip install --upgrade pip && pip install /app/backend

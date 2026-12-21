@@ -151,6 +151,136 @@ Following local commit `32edc51`, rebuilt and recreated **only** the `frontend` 
 
 ---
 
+## 2026-12-19 — Phase 2 Implementation: Contracts & Database Foundation
+
+Implemented Phase 2 strictly inside `C:\FedEx\incident-platform\` (no commits, no pushes, no Phase 3 features):
+
+### Dependencies Added (`backend/pyproject.toml`)
+- `sqlalchemy>=2.0.36,<2.1.0` (installed `2.0.59`)
+- `alembic>=1.14.0,<2.0.0` (installed `1.20.1`)
+- `psycopg[binary]>=3.2.3,<4.0.0` (installed `3.3.10`)
+
+### Modules Created / Updated
+- **Telemetry contracts:** `backend/app/models/telemetry.py`, `backend/app/models/__init__.py`
+  - Discriminated union covering `metric`, `log`, `trace`, `heartbeat`, `service_health`, `change`.
+  - Rejects naive timestamps (normalizes aware timestamps to UTC), non-numeric/non-finite metric values (`bool`, strings, `NaN`, `Inf`), blank required fields, and explicit secret keys in labels/payloads.
+- **Database engine & session lifecycle:** `backend/app/db/base.py`, `backend/app/db/session.py`
+  - SQLAlchemy 2.0 `DeclarativeBase` with deterministic constraint/index naming convention + `TimestampMixin`.
+  - Pooled engine reading `Settings.database_url.get_secret_value()` with `pool_pre_ping=True` and `connect_timeout=5`.
+  - `check_database_connectivity()` executes minimal read-only `SELECT 1`, returning `connected` | `not_configured` | `unavailable`, logging only exception class names (never credentials/DSNs).
+- **ORM models (10 tables):** `backend/app/db/models.py`
+  - `targets`, `services`, `telemetry_events`, `dependency_edges`, `incidents`, `hypotheses`, `evidence`, `reports`, `audit_events`, `approval_decisions`.
+  - UUID primary keys, explicit FKs and `ondelete` policies (`CASCADE`, `SET NULL`, `RESTRICT`), CHECK/UNIQUE constraints, composite indexes, JSONB only for semi-structured fields, zero ground-truth label columns.
+- **Repository layer:** `backend/app/db/repositories.py`, `backend/app/db/__init__.py`
+  - 10 parameterized repositories with explicit missing-record handling (`None` on `get_*`, `RecordNotFoundError` on missing update/delete), zero arbitrary SQL execution, zero target-system mutations, zero ground-truth accessors.
+- **Alembic:** `backend/alembic.ini`, `backend/alembic/env.py`, `backend/alembic/script.py.mako`, `backend/alembic/versions/0001_initial_schema_initial_phase_2_schema.py`.
+  - Updated `docker/backend.Dockerfile` to copy `alembic.ini` and `alembic/`.
+  - Added `path_separator = os` in `alembic.ini` to eliminate Alembic 1.20 deprecation warnings.
+- **Health endpoint:** `backend/app/main.py`
+  - Added `lifespan` engine disposal and live `database_status` reporting (`status: "degraded"` when `database_status == "unavailable"`). Preserved `platform: "the platform"`.
+- **Tests:** updated `backend/tests/test_health.py`; created `backend/tests/test_telemetry_contracts.py` and `backend/tests/test_database_and_models.py`.
+
+### Verification Results
+- **Alembic cycle (`localhost:5432/platform_internal`):**
+  - `alembic revision --autogenerate -m "initial phase 2 schema" --rev-id 0001_initial_schema` → **exit 0** (detected all 10 tables)
+  - `alembic upgrade head` → **exit 0**
+  - `alembic current` → `0001_initial_schema (head)`
+  - `alembic downgrade base` → **exit 0**
+  - `alembic upgrade head` → **exit 0**
+- **Backend pytest (`.\.venv\Scripts\python.exe -m pytest`):** → **26 passed, 4 warnings in 6.59s** (isolated `platform_test_phase2` DB created/migrated/tested/dropped cleanly).
+  - Warnings: 1 `StarletteDeprecationWarning` (`httpx` vs `httpx2`) + 3 Alembic `path_separator` warnings (subsequently fixed in `alembic.ini`).
+- **Frontend regression (`frontend/`):**
+  - `npx.cmd tsc --noEmit` → **exit 0**
+  - `npm.cmd run build` → **exit 0** (`vite v6.4.6`, `1.42s`)
+  - `npm.cmd test` → **2 passed** (`vitest v5.1.2`, `1.70s`)
+- **Backend Docker rebuild (only `backend` rebuilt; `postgres` and `frontend` untouched):**
+  - `docker compose build backend` → **exit 0**
+  - `docker compose up -d --no-deps backend` → **exit 0**
+  - `docker compose ps` → all 3 containers **`healthy`**
+  - `docker exec platform-backend alembic current` → `0001_initial_schema (head)` (no deprecation warnings)
+  - `docker exec platform-backend alembic check` → `No new upgrade operations detected.`
+  - `docker exec platform-postgres psql -U platform_dev -d platform_internal -c "\dt"` → all 10 tables + `alembic_version` (11 rows)
+- **Live HTTP probes:**
+  - `GET http://localhost:8000/api/v1/health` → **HTTP 200**, `{"status":"ok","platform":"the platform","phase":2,"request_id":"666965c4-8c37-419f-9db7-263022a2af38","llm_provider":"none","database_status":"connected"}`
+  - `GET http://localhost:5173/` → **HTTP 200**, `<title>the platform</title>`
+  - `GET http://localhost:5173/api/v1/health` → **HTTP 200**, `{"status":"ok","platform":"the platform","phase":2,"request_id":"89bf68d7-e004-4be4-b262-0036c5adb1de","llm_provider":"none","database_status":"connected"}`
+- **Backend logs:** Zero errors, zero credential leakage (`public_summary` only).
+
+### Product Naming Note
+Phase 2 prompt header referenced `NEXORA`, whereas the original project brief instructed using `"the platform"` until explicitly requested to name it. Preserved `"the platform"` in code/API/UI pending explicit user confirmation.
+
+---
+
+## 2026-12-19 — Phase 2.1 Integrity Hardening (Recorded from Repository State)
+
+Phase 2.1 changes exist in the working tree (uncommitted and unpushed):
+
+- **`backend/alembic/versions/0002_integrity_hardening_phase_2_1.py`:** `down_revision = "0001_initial_schema"`.
+  - Adds `_assert_no_legacy_inconsistencies()` DO-block preflight across 9 cross-record/window invariants before DDL runs.
+  - Adds and backfills non-null indexed `target_id` on `hypotheses` and `evidence`.
+  - Adds 6 composite unique constraints, 11 composite cross-record FKs (including column-scoped `ON DELETE SET NULL (<col>)`), `CHECK valid_window` on `incidents`, `CHECK incident_requires_target` on `audit_events`, and full `downgrade()`.
+- **`backend/app/db/models.py`:** Updated with composite constraints, denormalized `target_id` columns, explicit `foreign_keys=...`, and `passive_deletes=True` on relationships.
+- **`backend/app/db/repositories.py`:** Added `RelationshipIntegrityError`, `_require_incident()`, `_require_service_for_target()`, and cross-record / time-window validation across repository methods.
+- **`backend/tests/test_health.py`:** Explicitly passes `database_url=None` in non-DB health/CORS tests for isolation.
+- **`backend/tests/test_database_and_models.py`:** Expanded from 5 to 8 tests (added `test_repository_rejects_cross_record_relationships`, `test_database_constraints_reject_cross_record_relationships`, and `test_integrity_constraints_preserve_optional_delete_semantics`).
+- **Previously verified Docker run (reported):** **29 passed, 1 external deprecation warning** (`StarletteDeprecationWarning`), with migration `upgrade → downgrade → upgrade` passing against disposable database `platform_test_phase2`.
+- **Not yet done in Phase 2.1:** migration `0002` has **not** been applied to `platform_internal`; `platform-backend` container image has **not** been rebuilt with `0002`; no regression test yet verifies `_assert_no_legacy_inconsistencies()` preserves legacy rows on abort; `RelationshipIntegrityError` is not yet re-exported in `app/db/__init__.py`.
+
+---
+
+## 2026-12-19 — Read-Only Inspection & Documentation / Ignore Cleanup
+
+### Read-Only Inspection Findings
+- **Git commits pushed to `origin/main`:** Confirmed via `git ls-remote --heads origin` that `2cb5422`, `32edc51`, and `242d93e` (all three Phase 1 commits) are pushed to `https://github.com/gokul-x007/FedEx.git`. (Earlier docs incorrectly described Phase 1 commits as unpushed and omitted `242d93e`.)
+- **Database name clarification:** PostgreSQL owner/role is `platform_dev`; actual database name is `platform_internal` (`postgres`, `template0`, `template1` also exist). No database named `platform_dev` exists.
+- **Migration state verified read-only:**
+  - Host `alembic heads` → `0002_integrity_hardening (head)`.
+  - `platform_internal.alembic_version` → `0001_initial_schema`.
+  - Running `platform-backend` container `/app/backend/alembic/versions` → contains `0001_initial_schema_initial_phase_2_schema.py` only (`alembic heads` → `0001_initial_schema (head)`).
+- **Test collection verified read-only:** `pytest --collect-only -q` collected **29 tests** (`8` DB + `7` health + `14` telemetry); tests were not executed during inspection or cleanup.
+- **Generated build dir:** `backend/build/` exists (19 files under `backend/build/lib/app/...`), previously unignored in both `.gitignore` and `.dockerignore`.
+- **Phase 3 boundary verified:** All Phase 3+ backend packages contain only 0-byte `__init__.py` files; `simulators/*`, `failure-injector/`, `docs/` contain only `.gitkeep`.
+
+### Cleanup Changes Applied (Docs & Ignore Rules Only)
+- **`.gitignore`:** Added `backend/build/` (`backend/build/` **preserved on disk, not deleted**).
+- **`.dockerignore`:** Added `backend/build` to exclude it from Docker build context.
+- **Documentation updated:** `README.md`, `ARCHITECTURE.md`, `DEVELOPMENT_LOG.md`, `HANDOVER.md`, `PROJECT_STATUS.md` reconciled with actual Phase 2.1, migration `0002`, 29-test, pushed-commit, and live container/DB state.
+- **Strict boundaries honored:** No application code, models, migrations, or tests modified; no migrations applied; no containers rebuilt or restarted; no `git add`/`commit`/`push`/`reset`/`clean` executed; Phase 3 not started.
+
+---
+
+## 2026-12-19 — Phase 2 Closure: Migration 0002 Preflight Regression Test
+
+Added `test_migration_0002_preflight_aborts_and_preserves_legacy_data` to `backend/tests/test_database_and_models.py` (no application code, models, or migrations modified):
+
+- Uses a separate disposable PostgreSQL database (`platform_test_phase2_preflight`) with explicit guard asserting it is never `platform_internal`, `postgres`, `template0`, or `template1`.
+- Upgrades disposable DB to `0001_initial_schema`, inserts a deliberate cross-target `telemetry_events.service_id` mismatch (valid in `0001`, rejected by `0002` preflight), attempts `command.upgrade(..., "0002_integrity_hardening")`, asserts abort message (`"telemetry event service target mismatch"`), verifies `alembic_version` remains `0001_initial_schema`, confirms legacy row values are unchanged, confirms `hypotheses.target_id` / `evidence.target_id` were not created, and drops the disposable DB in `finally`.
+- **Full backend test suite executed:** `.\.venv\Scripts\python.exe -m pytest` (in `backend/`)
+  - Result: **`30 passed, 0 failed, 0 skipped, 1 warning in 8.50s`**
+  - Breakdown: `9` in `test_database_and_models.py`, `7` in `test_health.py`, `14` in `test_telemetry_contracts.py`
+  - Warning: `StarletteDeprecationWarning` (`httpx` vs `httpx2`, external, non-blocking).
+- **Database safety confirmed:** `platform_internal` untouched at `0001_initial_schema`; both disposable DBs (`platform_test_phase2`, `platform_test_phase2_preflight`) dropped cleanly.
+- **Git & phase boundaries honored:** Nothing staged, committed, or pushed; Phase 3 not started.
+
+---
+
+## 2026-12-21 — Phase 2 Final Verification & Backend Container Rebuild
+
+Completed full Phase 2 & Phase 2.1 verification:
+
+- **Backend pytest (`.\.venv\Scripts\python.exe -m pytest`):** → **`30 passed, 0 failed, 0 skipped, 1 warning in 12.33s`** against disposable databases `platform_test_phase2` and `platform_test_phase2_preflight`.
+- **Frontend verification:**
+  - Windows host: `npx.cmd tsc --noEmit` → **exit 0**; `npm.cmd run build` and `npm.cmd test` failed on host due to Windows Application Control blocking `frontend/node_modules/@rollup/rollup-win32-x64-msvc/rollup.win32-x64-msvc.node` (`ERR_DLOPEN_FAILED`).
+  - Inside `platform-frontend` Linux container: `docker exec platform-frontend npx tsc --noEmit` → **exit 0**; `docker exec platform-frontend npm run build` → **exit 0** (`vite v6.4.6`, 29 modules, `2.95s`); `docker exec platform-frontend npm test` → **exit 0**, **`2 passed, 0 failed, 0 skipped`** (`vitest v5.1.2`, `4.51s`).
+- **Backend Docker rebuild:** Rebuilt and recreated **only** `backend` (`docker compose build backend` + `docker compose up -d --no-deps backend`; `postgres` and `frontend` untouched).
+  - `docker exec platform-backend alembic heads` → **`0002_integrity_hardening (head)`**
+  - `docker exec platform-backend alembic current` → **`0001_initial_schema`**
+  - `platform_internal.alembic_version` → **`0001_initial_schema`** (confirmed untouched; both disposable DBs dropped cleanly).
+  - `GET http://localhost:8000/api/v1/health` & `GET http://localhost:5173/api/v1/health` → HTTP `200`, `phase: 2`, `status: "ok"`, `database_status: "connected"`.
+- **Git & phase boundaries honored:** `git diff --check` exited `0`; nothing staged, committed, or pushed; Phase 3 not started.
+
+---
+
 ## Next Gate
 
-Stopped after frontend Docker rebuild and stack verification. Waiting for explicit user approval to start **Phase 2 — Contracts and database**.
+Phase 2 & Phase 2.1 are **complete and verified** (all changes remain uncommitted in the working tree for review). Ready for local Git commit and explicit approval to begin **Phase 3 — Simulators and read-only adapters**.

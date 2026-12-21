@@ -1,8 +1,10 @@
-"""FastAPI application entry point for the platform (Phase 1 foundation)."""
+"""FastAPI application entry point for the platform (Phase 2 contracts and database)."""
 
 import logging
 import re
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import FastAPI, Request, Response
@@ -10,22 +12,23 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from app.core.config import Settings, get_settings
+from app.db.session import DatabaseStatus, check_database_connectivity, dispose_engine
 
 logger = logging.getLogger("platform.api")
 
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
-PHASE_NUMBER = 1
+PHASE_NUMBER = 2
 
 
 class HealthResponse(BaseModel):
-    """Structured response for the Phase 1 health endpoint."""
+    """Structured response for the health endpoint."""
 
-    status: Literal["ok"]
+    status: Literal["ok", "degraded"]
     platform: str
     phase: int
     request_id: str
     llm_provider: Literal["none", "ollama", "azure_openai"]
-    database_status: Literal["not_configured_in_phase_1"]
+    database_status: DatabaseStatus
 
 
 def _resolve_request_id(header_value: str | None) -> str:
@@ -44,13 +47,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     logger.info("Starting %s with config summary=%s", cfg.platform_name, cfg.public_summary())
 
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            dispose_engine()
+
     app = FastAPI(
         title=cfg.platform_name,
-        version="0.1.0",
+        version="0.2.0",
         description=(
             "Read-only, system-agnostic incident root cause analysis platform. "
-            "Phase 1 foundation: health endpoint only."
+            "Phase 2: telemetry contracts, internal PostgreSQL schema, migrations, and repositories."
         ),
+        lifespan=lifespan,
     )
 
     app.add_middleware(
@@ -72,14 +83,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/v1/health", response_model=HealthResponse, tags=["health"])
     def get_health(request: Request) -> HealthResponse:
-        # Phase 1 does not open or verify a PostgreSQL connection.
+        db_status = check_database_connectivity(cfg)
+        overall_status: Literal["ok", "degraded"] = (
+            "degraded" if db_status == "unavailable" else "ok"
+        )
         return HealthResponse(
-            status="ok",
+            status=overall_status,
             platform=cfg.platform_name,
             phase=PHASE_NUMBER,
             request_id=request.state.request_id,
             llm_provider=cfg.llm_provider,
-            database_status="not_configured_in_phase_1",
+            database_status=db_status,
         )
 
     return app
