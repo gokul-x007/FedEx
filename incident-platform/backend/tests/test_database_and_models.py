@@ -13,6 +13,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, inspect, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -87,6 +88,14 @@ FORBIDDEN_MUTATION_METHOD_NAMES = (
 
 
 def _make_alembic_config(db_url: str) -> Config:
+    expected = make_url(db_url).database
+    assert expected in {TEST_DB_NAME, "platform_test_phase2_preflight"}
+    guard_engine = create_engine(db_url)
+    try:
+        with guard_engine.connect() as conn:
+            assert conn.scalar(text("SELECT current_database()")) == expected
+    finally:
+        guard_engine.dispose()
     cfg = Config(str(ALEMBIC_INI))
     cfg.attributes["database_url"] = db_url
     return cfg
@@ -95,8 +104,11 @@ def _make_alembic_config(db_url: str) -> Config:
 @pytest.fixture(scope="module")
 def test_db_engine() -> Generator[Engine, None, None]:
     """Create an isolated PostgreSQL test database, verify Alembic up/down/up, and drop on exit."""
+    assert make_url(TEST_DB_URL).database == TEST_DB_NAME
+    assert make_url(ADMIN_DB_URL).database == "postgres"
     admin_engine = create_engine(ADMIN_DB_URL, isolation_level="AUTOCOMMIT", future=True)
     with admin_engine.connect() as conn:
+        assert conn.scalar(text("SELECT current_database()")) == "postgres"
         conn.execute(
             text(
                 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
@@ -174,8 +186,10 @@ def test_migration_0002_preflight_aborts_and_preserves_legacy_data() -> None:
     )
     assert preflight_db_url.rsplit("/", 1)[-1] == preflight_db_name
 
+    assert make_url(ADMIN_DB_URL).database == "postgres"
     admin_engine = create_engine(ADMIN_DB_URL, isolation_level="AUTOCOMMIT", future=True)
     with admin_engine.connect() as conn:
+        assert conn.scalar(text("SELECT current_database()")) == "postgres"
         conn.execute(
             text(
                 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "

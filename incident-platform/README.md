@@ -1,8 +1,12 @@
 # the platform
 
+> Phase 4A live verification, 2026-12-21: the opt-in local simulator test passed. A degraded health transition created one high-severity `service_health` incident with four telemetry-linked evidence records. Repeated detection created no duplicate, and the incident closed after fresh healthy telemetry. Eight services remained healthy after cleanup.
+
+> Deployment update, 2026-12-21: `platform_internal` is now at `0002_integrity_hardening`; the rebuilt backend and collector are running. Backup and verification details are in HANDOVER.md. Fresh health telemetry has normalized status. Live abnormal incident and recovery verification remains pending suitable naturally occurring evidence.
+
 Read-only, system-agnostic incident root cause analysis platform built for the FedEx x IITM SMART Center Hackathon.
 
-> **Current Phase:** Phase 3B — Target A Simulator & Telemetry Generation (**implemented and verified**; uncommitted in working tree; Phase 3C read-only adapters & Target B not yet started).
+> **Current Phase:** Phase 4A — incident detection and classification, implemented and verified against isolated PostgreSQL revision `0002_integrity_hardening`. Development deployment awaits migration approval.
 > Target A (`target-a-shop-api` on `:8001` backed by `target-a-postgres` on `:5433`) generates contract-compatible simulated telemetry (`metric`, `log`, `trace`, `heartbeat`, `service_health`, `change`) and supports PostgreSQL connection-exhaustion injection via the operationally separate `target-a-failure-injector` (`:8090`) on isolated `target_a_net`. `platform_internal` remains at `0001_initial_schema`.
 
 ## Architectural Principles
@@ -171,6 +175,17 @@ Possible `database_status` values: `"connected"`, `"not_configured"`, `"unavaila
 ### `POST /api/v1/telemetry/events`
 
 Accepts either a single `TelemetryEvent` JSON object or a bounded batch `{"events": [...]}` (`1` to `100` events, max `1 MiB` payload). Validates all events via the Phase 2 Pydantic v2 contracts, verifies `target_id` and `service_id` ownership in PostgreSQL, deduplicates idempotent `event_id` replays for the same target (`200 OK`), rejects cross-target `event_id` conflicts (`422`), persists atomically in one transaction, and records an internal `internal_db_write` audit event. Returns `201 Created` when new events are persisted.
+
+## Phase 4A incident detection
+
+- `POST /api/v1/incidents/detect` with `{"target_id":"<uuid>"}` evaluates persisted telemetry and returns created/touched incident IDs and evidence counts.
+- `GET /api/v1/incidents` supports `target_id`, `status`, `severity` and `limit` (1–500). `GET /api/v1/incidents/{incident_id}` returns the classification, affected service, rationale and incident timestamps.
+- Health transitions from healthy to degraded/unhealthy are high/critical. Two matching connection-capacity errors within five minutes can support an unhealthy transition on the same service. Independent metric conditions have separate incident identities.
+- Metric breaches require three consecutive samples within five minutes. The MVP policy constants in `backend/app/detection/engine.py` define high/critical thresholds: active PostgreSQL connections at 90%/95% of reported pool capacity, and `error_rate`/`error_rate_ratio` at 0.05/0.10. A latest sample meeting the critical threshold classifies the sustained breach as critical. These are configurable MVP policies, not universal industry standards.
+- A subsequent healthy health observation resolves a health incident. A metric incident requires three consecutive samples of that same metric below the high threshold within five minutes. Ongoing incidents reuse their identity regardless of elapsed time; recovery allows distinct recurrence. Evidence retains original telemetry record references.
+- Detection evaluates the most recent 5,000 target events in chronological order. Signals outside the window, missing health fields, unsupported metrics, and gaps without explicit recovery have limited coverage. Standalone log incidents have no automated log-specific recovery rule. Root cause investigation is deferred.
+
+Verification on 2026-12-21: focused backend tests **19 passed** in 38.49s; full backend **69 passed, 1 skipped** in 45.23s (one existing Starlette/httpx warning in each). The opt-in live injector test was skipped to keep targets read-only during verification. The running development database remains at `0001_initial_schema`. All nine read-only `0002` preflight checks returned zero violations. At inspection, 800/800 legacy health events lacked persisted `health_status`. Obtain explicit migration approval, then deploy the updated backend and collect fresh normalized telemetry before running live detection.
 
 ## Documentation Index
 

@@ -1,10 +1,28 @@
 # Handover Guide
 
+## Phase 4A live verification (2026-12-21)
+
+The opt-in operator-side simulator harness passed in 45.22s. Healthy baseline produced no new incidents. Existing connection exhaustion produced a degraded service-health observation and one `high` `service_health` incident (`c69ce881-1f5f-458e-8c88-354b38ed7047`) with four telemetry-linked evidence records. Repeated detection created no duplicate. Fresh healthy telemetry closed the incident, preserving all four evidence records. Cleanup released the simulator connections. Eight services were healthy and platform/target network isolation remained intact. Live critical severity and sustained metric detection were not independently demonstrated in this run.
+
+## Deployed Phase 4A update (2026-12-21)
+
+The development database was migrated to `0002_integrity_hardening` after all nine read-only preflight checks returned zero. `alembic check` found no pending operations. The backend and collector were rebuilt and all eight services were healthy. Fresh health telemetry included 11 valid statuses while 830 historical records retained missing statuses. Two detection calls returned zero findings and no incidents. Live abnormal classification, evidence, detail and recovery remain unverified until suitable naturally occurring signals exist. Earlier deployment-gate instructions below are historical.
+
+The verified custom backup is `C:\Users\gokul\NexoraBackups\platform_internal_20261221_pre0002.dump` with SHA-256 `4080b4a440b66cdb771f9ef11bc9e9dffbba76ed3c3b62791f2db32de1819927`. Its archive listing and full `pg_restore -f /dev/null` read succeeded. For an explicitly authorized recovery, stop writers, verify the backup and target, copy the archive into PostgreSQL, restore it with `pg_restore` into a separately created empty recovery database, and validate the restored data before deciding on any replacement of development. Never restore over a populated database without an approved recovery plan.
+
+## Current Phase 4A handover (2026-12-21)
+
+This snapshot supersedes the older phase snapshots below. Phase 4A detection and classification are verified against the dedicated `platform_test_phase4a_0002` database at revision `0002_integrity_hardening`. Focused tests: **19 passed, 1 warning in 38.49s**. Full backend: **69 passed, 1 skipped, 1 warning in 45.23s**. The opt-in live test invokes the isolated simulator injector and was skipped for this read-only verification. The warning is the existing Starlette/httpx deprecation.
+
+The incident endpoints are `POST /api/v1/incidents/detect`, `GET /api/v1/incidents`, and `GET /api/v1/incidents/{incident_id}`. Detection uses persisted telemetry, latest 5,000 records, health and connection-error correlation, metric-specific severity and recovery, stable condition identities, advisory locking and source-linked evidence. Connection capacity high/critical thresholds are 90%/95%; error ratio thresholds are 0.05/0.10. These configurable MVP defaults require three consecutive breaches within five minutes to detect a metric condition and three consecutive samples below its high threshold within five minutes to resolve it. Health recovery uses a healthy observation. Standalone log recovery and evidence outside the selected window are limitations.
+
+**Deployment gate:** `platform_internal` is still at `0001_initial_schema`. Read-only inspection returned zero violations for all nine `0002` preflight checks, with 800/800 legacy health events missing normalized `health_status`. Existing ORM evidence operations require `0002`; do not apply it to development without explicit approval. After approval, recheck preflight, take the appropriate database backup, apply the existing revision to the internal database only, deploy the updated backend, and collect new normalized health telemetry. No historical status should be fabricated. Phase 4B/4C require their own phase authorization. Preserve the bridge-only dual-network topology and read-only target access.
+
 This document is a **self-contained handover** for a teammate or AI coding agent continuing the **FedEx × IITM SMART Center Incident Intelligence Platform (Team Nexora)** without access to prior conversations.
 
 ---
 
-## 1. Executive Snapshot (Read First)
+## 1. Historical Phase 3 Executive Snapshot
 
 - **Repository root:** `C:\FedEx\incident-platform\` (inside git repo `C:\FedEx`). **Never** place project files directly in `C:\FedEx\`.
 - **Product naming:** Code, API responses, and UI currently use neutral placeholder `"the platform"` (Team: `Nexora`). Do **not** rename code/API/UI unless the user explicitly approves.
@@ -32,7 +50,7 @@ Target 10-layer architecture (details in [`ARCHITECTURE.md`](ARCHITECTURE.md)):
 1. Target systems (Phase 3 — placeholder dirs only; Target A shop API + Postgres first, Target B second, isolated failure injector outside platform control)
 2. Read-only adapters & safety guard (Phase 3 — empty `app/adapters/`, `app/audit/`; DB `audit_events` model ready)
 3. Universal telemetry contracts (Phase 2 — **implemented**, `app/models/telemetry.py`)
-4. Anomaly detection (Phase 4 — empty `app/detection/`)
+4. Anomaly detection (Phase 4A — implemented in `app/detection/engine.py`, see current handover above)
 5. Dependency discovery with NetworkX (Phase 4 — empty `app/graph/`; `dependency_edges` DB table ready)
 6. LangGraph deterministic investigation workflow (Phase 5 — empty `app/investigation/`)
 7. What-if verification & deterministic confidence engine (Phase 5 — empty `app/confidence/`; fixed formula `0.30*metric_correlation + 0.25*temporal_order + 0.25*dependency_relation + 0.20*log_trace_evidence`)

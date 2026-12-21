@@ -42,3 +42,75 @@ def test_normal_incident_recovery_collection_persists_distinguishable_evidence()
     finally:
         controller.post(f"{injector}/scenarios/db-exhaustion/stop")
         controller.close(); engine.dispose()
+
+
+def test_phase4a_live_detection_and_recovery() -> None:
+    """Exercise the local simulator through the operator-only harness."""
+    shop = os.getenv("SHOP_URL", "http://localhost:8001")
+    injector = os.getenv("INJECTOR_URL", "http://localhost:8090")
+    backend = os.getenv("BACKEND_URL", "http://localhost:8000")
+    engine = create_engine(os.environ["PHASE3D_DATABASE_URL"])
+    started = datetime.now(UTC)
+    client = httpx.Client(timeout=10)
+    ids = []
+    try:
+        with engine.connect() as conn:
+            assert conn.scalar(text("SELECT current_database()")) == "platform_internal"
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0002_integrity_hardening"
+        assert client.get(f"{shop}/health").json()["status"] == "healthy"
+        time.sleep(12)
+        baseline = client.post(f"{backend}/api/v1/incidents/detect", json={"target_id": TARGET})
+        baseline.raise_for_status()
+        assert baseline.json()["created_incident_ids"] == []
+        response = client.post(f"{injector}/scenarios/db-exhaustion/start", json={"connections": 19})
+        response.raise_for_status()
+        assert response.json()["active"] is True
+        abnormal = client.get(f"{shop}/health").json()["status"]
+        assert abnormal in {"degraded", "unhealthy"}
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            responses = list(pool.map(lambda _: httpx.get(f"{shop}/api/products", timeout=5), range(16)))
+        assert any(response.status_code == 503 for response in responses)
+        time.sleep(15)
+        with engine.connect() as conn:
+            abnormal_count = conn.scalar(text("SELECT count(*) FROM telemetry_events WHERE target_id=:target AND event_type='service_health' AND occurred_at>=:started AND payload->>'health_status' IN ('unhealthy','degraded')"), {"target": TARGET, "started": started})
+        assert abnormal_count > 0
+        detection = client.post(f"{backend}/api/v1/incidents/detect", json={"target_id": TARGET})
+        detection.raise_for_status()
+        ids = detection.json()["created_incident_ids"]
+        assert ids
+        listed = client.get(f"{backend}/api/v1/incidents", params={"target_id": TARGET})
+        listed.raise_for_status()
+        by_id = {item["id"]: item for item in listed.json()}
+        for incident_id in ids:
+            detail = client.get(f"{backend}/api/v1/incidents/{incident_id}")
+            detail.raise_for_status()
+            assert detail.json() == by_id[incident_id]
+            assert detail.json()["severity"] in {"high", "critical"}
+        with engine.connect() as conn:
+            evidence_before = conn.execute(text("SELECT e.incident_id, count(*), count(t.id) FROM evidence e LEFT JOIN telemetry_events t ON t.id=e.telemetry_event_id WHERE e.incident_id = ANY(CAST(:ids AS uuid[])) GROUP BY e.incident_id"), {"ids": ids}).all()
+        assert len(evidence_before) == len(ids) and all(row[1] > 0 and row[1] == row[2] for row in evidence_before)
+        repeat = client.post(f"{backend}/api/v1/incidents/detect", json={"target_id": TARGET})
+        repeat.raise_for_status()
+        assert repeat.json()["created_incident_ids"] == []
+        print("PHASE4A abnormal", abnormal, "incidents", [by_id[i] for i in ids], "evidence", [(str(r[0]), r[1]) for r in evidence_before], flush=True)
+        recovered_at = datetime.now(UTC)
+        client.post(f"{injector}/scenarios/db-exhaustion/stop").raise_for_status()
+        assert client.get(f"{shop}/health").json()["status"] == "healthy"
+        time.sleep(15)
+        with engine.connect() as conn:
+            healthy_count = conn.scalar(text("SELECT count(*) FROM telemetry_events WHERE target_id=:target AND event_type='service_health' AND occurred_at>=:recovered AND payload->>'health_status'='healthy'"), {"target": TARGET, "recovered": recovered_at})
+        assert healthy_count > 0
+        client.post(f"{backend}/api/v1/incidents/detect", json={"target_id": TARGET}).raise_for_status()
+        after = {incident_id: client.get(f"{backend}/api/v1/incidents/{incident_id}").json() for incident_id in ids}
+        health_ids = [incident_id for incident_id in ids if by_id[incident_id]["category"] == "service_health"]
+        assert health_ids and all(after[incident_id]["status"] == "closed" for incident_id in health_ids)
+        with engine.connect() as conn:
+            evidence_after = conn.execute(text("SELECT e.incident_id, count(*) FROM evidence e WHERE e.incident_id = ANY(CAST(:ids AS uuid[])) GROUP BY e.incident_id"), {"ids": ids}).all()
+        assert {str(r[0]): r[1] for r in evidence_after} == {str(r[0]): r[1] for r in evidence_before}
+        print("PHASE4A recovered", after, "fresh_health", healthy_count, "evidence", [(str(r[0]), r[1]) for r in evidence_after], flush=True)
+    finally:
+        try:
+            client.post(f"{injector}/scenarios/db-exhaustion/stop").raise_for_status()
+        finally:
+            client.close()
+            engine.dispose()

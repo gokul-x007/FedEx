@@ -1,8 +1,12 @@
 # Project Status
 
+> Phase 4A live verification, 2026-12-21: **1 passed in 45.22s**. Healthy baseline produced no new incidents. Simulated degradation created one high-severity service-health incident with four linked evidence records. Repeated detection created no duplicate; recovery closed the incident and retained all four records. All eight services were healthy afterward.
+
+> Deployment update, 2026-12-21: development migration `0002_integrity_hardening` applied successfully and backend/collector rebuilt. Eight services are healthy. Fresh health status persistence is verified. Normal live detection twice returned no findings; abnormal incident, evidence, detail and recovery verification remain pending naturally occurring evidence. Earlier status statements below describe previous snapshots.
+
 - **Project / Team:** FedEx × IITM SMART Center Incident Intelligence Platform — Team Nexora (code/API/UI currently use neutral placeholder `"the platform"` pending explicit rename confirmation)
 - **Repository location:** `C:\FedEx\incident-platform\` (inside git repo `C:\FedEx`, branch `main`, remote `origin: https://github.com/gokul-x007/FedEx.git`)
-- **Current phase:** **Phase 3C — Target A read-only collection** (implemented, pending runtime verification; Phase 3B remains preserved and uncommitted).
+- **Current phase:** **Phase 4A — incident detection and classification**, verified against the isolated revision `0002` database; development deployment pending explicit migration approval.
 - **Last updated:** 2026-12-21
 
 ## Phase Gate Summary
@@ -14,7 +18,8 @@
 | **Phase 3A** | Inbound telemetry ingestion API (`POST /api/v1/telemetry/events`), single/batch atomic persistence, streaming byte-limit guard, ownership & idempotency checks, 9 integration tests | **Complete & committed** (`53028b1`) |
 | **Phase 3B** | Target A Shop API (`:8001`), Target A PostgreSQL (`:5433`), contract-compatible telemetry generator (6 types), isolated failure injector (`:8090`), DB exhaustion & recovery scenario, 5 simulator tests | **Complete & verified — uncommitted** (`5/5` simulator tests + `39/39` backend tests passed; all 6 Docker services `healthy`) |
 | Phase 3C | Read-only Target A adapters, fixed bridge, bounded collector | **Implemented; runtime verification pending** |
-| Phase 4 | Detection (rolling median/MAD baseline, missing-signal, what-changed) & NetworkX dependency graph | Not started |
+| Phase 4A | Detection and classification, evidence, condition-specific lifecycle | Implemented; 19 focused tests and full backend suite passed on isolated databases. Development deployment pending. |
+| Phase 4B / 4C | Investigation, root cause analysis, reports and recommendations | Not started |
 | Phase 5 | LangGraph investigation workflow, deterministic confidence engine, abstention, optional LLM explanation | Not started |
 | Phase 6 | Full React dashboard (timeline replay, Cytoscape.js graph, report, evidence, read-only audit proof) | Not started |
 | Phase 7 | Full evaluation (real runs only) + optional Level 2 advisory/approval package after explicit approval | Not started |
@@ -32,10 +37,20 @@
 | Target A Shop API + PostgreSQL (`:8001` / `:5433`) | Implemented & verified (uncommitted) | `simulators/shop-api/`, `simulators/database/init.sql`; 5 tests passed |
 | Isolated failure injector (`:8090`, DB connection exhaustion) | Implemented & verified (uncommitted) | `failure-injector/`; live start/degraded/stop/healthy cycle verified |
 | Read-only Target A adapters and bounded collector | Implemented; runtime verification pending | Six fixed GET-only adapters, bridge, bounded collector, and tests added |
-| Detection, NetworkX graph, LangGraph workflow, confidence engine | Not implemented (Phases 4–5) | Empty package dirs only |
+| Detection and classification | Implemented and verified | `app/detection/engine.py`, incident API and 19 focused tests |
+| NetworkX graph, LangGraph workflow, confidence engine | Pending | Investigation and later phases |
 | Optional LLM provider (Ollama / Azure OpenAI) | Not implemented (Phase 5) | Config fields exist; default `LLM_PROVIDER=none`; Ollama not installed locally |
 
 ## Verification & Git Summary
+
+### Phase 4A final hardening verification (2026-12-21)
+
+- Focused suite on `platform_test_phase4a_0002`, revision `0002_integrity_hardening`: **19 passed, 1 warning in 38.49s**.
+- Full backend suite with explicitly named isolated test databases: **69 passed, 1 skipped, 1 warning in 45.23s**. The opt-in Phase 3D live test was skipped because it invokes the external simulator injector. The warning is the existing Starlette/httpx deprecation.
+- Verified high versus critical thresholds, same-metric reuse beyond one hour, escalation, independent metrics, metric-specific recovery, recurring incidents, historical preservation, old log suppression, concurrent detection, target/service isolation, evidence identity, newest-5,000 selection, and insufficient telemetry handling.
+- Read-only migration preflight of `platform_internal` at `0001_initial_schema`: all nine checks returned zero violations. Health telemetry inspection found 800 total, 800 missing normalized `health_status`, and zero invalid non-null values. Migration `0002` does not reconstruct those lost fields.
+- Read-only Docker inspection found all eight running containers healthy. Backend and collector attach only to `platform_internal`; the bridge alone attaches to both platform and target networks. Post-suite database revision checks confirmed both development `0001` and isolated Phase 4A `0002`.
+- Deployment gate: explicit approval to migrate `platform_internal`, deploy updated backend, and collect fresh normalized health telemetry. Detection policies and limitations are in README and ARCHITECTURE. Phase 4B/4C remain pending.
 
 ### Phase 3D gap-closure verification (2026-12-21)
 

@@ -13,6 +13,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -46,8 +47,11 @@ TEST_DB_URL = os.getenv(
 def ingestion_db_engine() -> Generator[Engine, None, None]:
     """Create an isolated disposable PostgreSQL DB at migration head for Phase 3A tests."""
     assert TEST_DB_NAME not in {"platform_internal", "postgres", "template0", "template1"}
+    assert make_url(TEST_DB_URL).database == TEST_DB_NAME
+    assert make_url(ADMIN_DB_URL).database == "postgres"
     admin_engine = create_engine(ADMIN_DB_URL, isolation_level="AUTOCOMMIT", future=True)
     with admin_engine.connect() as conn:
+        assert conn.scalar(text("SELECT current_database()")) == "postgres"
         conn.execute(
             text(
                 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
@@ -58,6 +62,12 @@ def ingestion_db_engine() -> Generator[Engine, None, None]:
         conn.execute(text(f"CREATE DATABASE {TEST_DB_NAME}"))
 
     try:
+        guard_engine = create_engine(TEST_DB_URL)
+        try:
+            with guard_engine.connect() as conn:
+                assert conn.scalar(text("SELECT current_database()")) == TEST_DB_NAME
+        finally:
+            guard_engine.dispose()
         cfg = Config(str(ALEMBIC_INI))
         cfg.attributes["database_url"] = TEST_DB_URL
         command.upgrade(cfg, "head")

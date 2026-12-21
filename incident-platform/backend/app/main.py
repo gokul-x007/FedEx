@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from app.api import telemetry_router
+from app.api import incidents_router, telemetry_router
 from app.core.config import Settings, get_settings
 from app.db.session import (
     DatabaseConnectionError,
@@ -64,10 +64,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title=cfg.platform_name,
-        version="0.3.0-alpha",
+        version="0.4.0-alpha",
         description=(
             "Read-only, system-agnostic incident root cause analysis platform. "
-            "Phase 3A: validated inbound telemetry ingestion API."
+            "Phase 4A: deterministic persisted-telemetry incident detection."
         ),
         lifespan=lifespan,
     )
@@ -115,6 +115,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     app.include_router(telemetry_router)
+    app.include_router(incidents_router)
 
     return app
 

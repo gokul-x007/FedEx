@@ -33,6 +33,7 @@ from app.models.telemetry import (
     MetricEvent,
     TelemetryEvent,
     TraceEvent,
+    ServiceHealthEvent,
 )
 
 
@@ -165,6 +166,17 @@ class TelemetryEventRepository:
             trace_id = event.trace_id
             span_id = event.span_id
 
+        # Preserve validated event-specific fields used by downstream detection.
+        # payload is the contract's explicit extension map, so merge rather than
+        # replace it. Service health status is a first-class contract field.
+        payload = dict(event.payload)
+        if isinstance(event, ServiceHealthEvent):
+            payload["health_status"] = event.health_status
+            if event.latency_ms is not None:
+                payload["latency_ms"] = event.latency_ms
+            if event.details is not None:
+                payload["details"] = event.details
+
         if event.service_id is not None:
             _require_service_for_target(self._session, event.service_id, event.target_id)
 
@@ -184,7 +196,7 @@ class TelemetryEventRepository:
             unit=unit,
             message=message,
             provenance=event.provenance.model_dump(mode="json"),
-            payload=event.payload,
+            payload=payload,
         )
         self._session.add(record)
         self._session.flush()
@@ -398,9 +410,8 @@ class EvidenceRepository:
                 raise RelationshipIntegrityError(
                     f"Telemetry event {telemetry_event_id} does not belong to incident target."
                 )
-        evidence = Evidence(
+        evidence_values: dict[str, Any] = dict(
             incident_id=incident_id,
-            target_id=incident.target_id,
             hypothesis_id=hypothesis_id,
             telemetry_event_id=telemetry_event_id,
             stance=stance,
@@ -408,6 +419,15 @@ class EvidenceRepository:
             details=details or {},
             observed_at=observed_at,
         )
+        # target_id was added by unapplied Phase 2.1 migration 0002. The ORM
+        # mapping is for 0002, while the deployed/test database may be at 0001;
+        # construct only columns present in the actual bound table.
+        from sqlalchemy import inspect
+
+        evidence_columns = {column["name"] for column in inspect(self._session.get_bind()).get_columns("evidence")}
+        if "target_id" in evidence_columns:
+            evidence_values["target_id"] = incident.target_id
+        evidence = Evidence(**evidence_values)
         self._session.add(evidence)
         self._session.flush()
         return evidence

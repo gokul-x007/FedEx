@@ -1,5 +1,31 @@
 # Development Log
 
+## 2026-12-21 — Phase 4A live integration verification
+
+- Extended the opt-in Phase 3D harness with `test_phase4a_live_detection_and_recovery`. The host-side harness alone invoked the existing isolated simulator exhaustion control and always released it in `finally`.
+- `python -m pytest tests/test_phase3d_e2e.py::test_phase4a_live_detection_and_recovery -v -s` with `PHASE3D_E2E=1` and the internal database URL: **1 passed in 45.22s**.
+- Baseline detection created no incidents. During simulated degradation, fresh abnormal service-health telemetry was persisted and detection created incident `c69ce881-1f5f-458e-8c88-354b38ed7047`, category `service_health`, severity `high`, with four evidence rows linked to actual telemetry. List/detail agreed; repeated detection created no duplicate.
+- Following simulator release, two fresh healthy records were observed and detection closed the same incident. All four evidence rows remained. All eight containers were healthy, the backend reported connected, and network inspection confirmed backend/collector platform-only and bridge dual-homed. Internal revision remained `0002_integrity_hardening`.
+- This run verified the degraded health rule; it did not independently establish live sustained metric or critical-severity behavior. Unit/integration tests cover those rules.
+
+## 2026-12-21 — Phase 4A development deployment
+
+- Stopped backend and collector and verified no remaining internal database sessions. Created PostgreSQL 16 custom backup at `C:\Users\gokul\NexoraBackups\platform_internal_20261221_pre0002.dump` (archive timestamp 2026-12-21 12:23:15 UTC, 579474 bytes, SHA-256 `4080b4a440b66cdb771f9ef11bc9e9dffbba76ed3c3b62791f2db32de1819927`). The copied file hash matched the container archive; `pg_restore -l` listed all ten platform tables and Alembic version, and `pg_restore -f /dev/null` read the archive successfully.
+- Read-only repeat of the nine migration preflight checks found zero violations. Applied only existing `0002_integrity_hardening` to `platform_internal`. Alembic current is `0002_integrity_hardening`; `alembic check` reported no new upgrade operations. Two non-null target columns, 11 composite consistency foreign keys, two indexes and all 830 pre-migration health records were present after migration.
+- Rebuilt and restarted backend and collector. All eight services healthy; backend and collector remain platform-network only and bridge remains dual-homed. API health returned `ok` and `connected`. Fresh telemetry inspection showed 11 normalized health events and 830 legacy events without status at the time of the check.
+- Two live detection calls returned zero findings, zero incident creations and zero evidence additions; the list was empty. Live abnormal classification, detail, evidence and recovery verification remain pending naturally occurring telemetry. No failure injection was initiated.
+- Restore procedure, only when explicitly authorized and after isolating writers: verify the target and backup, copy the archive into the PostgreSQL container, and use `pg_restore` against a separately created empty recovery database. Compare its data before any separately approved replacement of the development database. Do not restore over a populated database without an approved recovery plan.
+
+## 2026-12-21 — Phase 4A final hardening
+
+- Fixed sustained metric severity using explicit MVP high/critical threshold pairs (connections 90%/95% of pool capacity; error ratios 0.05/0.10). Critical classification is preserved while an incident is ongoing.
+- Removed the one-hour active-incident expiry; added metric-specific recovery after three below-threshold samples within five minutes, health recovery before new finding persistence, historical replay suppression and exclusion of old connection logs after healthy observations. Continued using internal telemetry only, transaction advisory locking, independent metric keys and persisted evidence references.
+- Expanded focused regression coverage to 19 tests, including severity, metric reuse over two hours, recovery and recurrence, old error replay, concurrent detection and target/service isolation. Added database identity guards to disposable Phase 2 and Phase 3A test fixtures.
+- `python -m pytest tests/test_incident_detection.py -q`: **19 passed, 1 warning in 38.49s**. Full backend `python -m pytest -q`: **69 passed, 1 skipped, 1 warning in 45.23s**. The live injector test remained opt-in/skipped. Both runs used isolated PostgreSQL databases; warnings are the existing Starlette/httpx deprecation.
+- Read-only counts for all nine migration `0002` preflight predicates on `platform_internal`: zero violations each. Development revision `0001_initial_schema`. At inspection, 800 of 800 service-health events lacked normalized status. No migration or development data backfill was performed.
+- Read-only post-suite verification confirmed `platform_internal` at `0001_initial_schema` and `platform_test_phase4a_0002` at `0002_integrity_hardening`. Docker reported eight healthy containers; backend and collector were platform-only, and the bridge was dual-homed.
+- Remaining deployment steps: explicit `0002` migration approval and fresh normalized telemetry after backend deployment. MVP limitations include bounded latest 5,000 events, no inferred recovery for standalone log incidents or unspecified metric identities, and no root-cause investigation.
+
 Chronological record of inspections, implementation decisions, commands executed, and actual outcomes.
 
 ---

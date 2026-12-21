@@ -1,5 +1,9 @@
 # Architecture
 
+> Phase 4A live verification, 2026-12-21: the operator-only test harness exercised the existing isolated simulator exhaustion scenario. One high-severity `service_health` incident retained four source-linked evidence records and closed on healthy telemetry. Backend and collector remained platform-only; the telemetry bridge remained dual-homed.
+
+> Deployment update, 2026-12-21: the internal development database is at `0002_integrity_hardening`, with Alembic check clean. Backend and collector were rebuilt from workspace code. The network topology remains unchanged. Historical revision statements below document earlier snapshots.
+
 ## Overview
 
 **the platform** (FedEx × IITM SMART Center Incident Intelligence Platform, Team Nexora) is a read-only, system-agnostic, evidence-driven incident root cause analysis platform. It operates deterministically without an LLM; optional LLM providers (Ollama or Azure OpenAI) are restricted strictly to natural-language explanation of completed deterministic results.
@@ -13,7 +17,7 @@
 | 1. Target systems | Disposable simulators: Target A (shop API + PostgreSQL, first priority) and Target B (website + API, secondary). Separate failure injector outside platform control. | Phase 3B | **Target A + isolated injector implemented** (`simulators/shop-api`, `simulators/database`, `failure-injector`); Target B pending |
 | 2. Read-only adapters & safety guard | Named read-only operations (`read_metrics`, `read_logs`, `read_traces`, `read_change_events`, `read_heartbeats`, `read_service_health`), strict allowlist, timeouts, bounded sizes, fail-closed audit logging. No write/exec/SQL/shell methods. | Phase 3C | Empty `app/adapters/`, `app/audit/` (`audit_events` DB table ready) |
 | 3. Universal telemetry model | Pydantic v2 contracts (`metric`, `log`, `trace`, `heartbeat`, `service_health`, `change`) with provenance, UTC timezone-aware timestamps, finite numeric metrics, secret-key rejection. | Phase 2 | **Implemented** (`app/models/telemetry.py`) |
-| 4. Anomaly detection | Rolling median/MAD per `(target, service, metric)` baseline, min sample count, separate missing-signal detection, what-changed detection. | Phase 4 | Empty `app/detection/` |
+| 4. Anomaly detection | Deterministic health, sustained metric and repeated connection-error rules over persisted telemetry. | Phase 4A | Implemented and verified on isolated revision `0002`; advanced baselines and missing-signal detection deferred. |
 | 5. Dependency discovery | NetworkX directed graph built primarily from OpenTelemetry trace spans with explicit simulator-config fallback and edge provenance. | Phase 4 | Empty `app/graph/` (`dependency_edges` DB table ready) |
 | 6. Investigation workflow | LangGraph deterministic workflow: Investigator → Correlator → Candidate Generator → What-If Verifier → Challenger. | Phase 5 | Empty `app/investigation/` |
 | 7. What-if verification & confidence engine | Fixed weighted formula (`0.30*metric_correlation + 0.25*temporal_order + 0.25*dependency_relation + 0.20*log_trace_evidence`), documented 0–1 rubrics, calibration metadata, abstention (`inconclusive`). | Phase 5 | Empty `app/confidence/` |
@@ -104,12 +108,22 @@ erDiagram
 5. **LLM isolation:** `LLM_PROVIDER=none` is the default. Optional LLM explanation providers remain unimplemented until Phase 5 and will be strictly non-authoritative.
 6. **Simulated telemetry labelling:** `TelemetryProvenance.is_simulated` and `telemetry_events.is_simulated` preserve simulated vs. live identity.
 
-## Current API Surface (Phase 3A)
+## Current API Surface (Phase 4A source)
 
 - `GET /api/v1/health` — Returns `status` (`"ok"` | `"degraded"`), `platform` (`"the platform"`), `phase` (`3`), `request_id` (also in `X-Request-ID`), `llm_provider`, and real `database_status` (`"connected"` | `"not_configured"` | `"unavailable"`).
 - `POST /api/v1/telemetry/events` (`app/api/telemetry.py`) — Inbound-only telemetry ingestion accepting a single `TelemetryEvent` or bounded batch `{"events": [...]}` (1–100 events, max 1 MiB). Validates Pydantic contracts, enforces `target_id` / `service_id` ownership, deduplicates idempotent `event_id` replays per target, persists atomically via `TelemetryEventRepository`, records an internal `AuditEvent` (`scope="platform_internal"`, `category="internal_db_write"`), and fails safely with `503` without leaking credentials if the internal DB is unavailable.
 
-No target-mutation, command, execution, incident, collection, or analysis routes are exposed.
+- `POST /api/v1/incidents/detect` accepts a target UUID. `GET /api/v1/incidents` lists incidents with validated status/severity/target filters and bounded limit. `GET /api/v1/incidents/{incident_id}` returns classification and lifecycle details.
+
+### Phase 4A detection internals
+
+Detection reads the latest 5,000 persisted events for one target and sorts by occurrence time and record ID. For each service, the engine evaluates health transitions, supported metric series, and repeated connection-capacity log patterns. The explicit correlation rule combines an unhealthy transition and repeated connection-error evidence within five minutes on the same service. Independent metric identities remain separate.
+
+The configurable MVP policy constants are 90% high and 95% critical for `pg_connections_active` relative to positive `pool_max`, and 5% high and 10% critical for `error_rate` and `error_rate_ratio`. Three consecutive samples at or above the high threshold within five minutes establish a breach. The latest sample sets its severity; critical severity is retained during an active incident. The values are engineering defaults for this MVP, not universal industry standards. A metric recovers after three consecutive same-metric samples below its high threshold within five minutes. Health recovery uses an explicit subsequent healthy observation; old connection logs preceding the latest healthy observation are excluded from new findings.
+
+A PostgreSQL transaction advisory lock serializes detection for each target. The existing incident correlation ID string encodes target, service, category, metric hash where applicable, and occurrence; the full metric identity is also recorded in evidence details. Keys use `p4:` with `p4a:` compatibility. Active incidents match by condition without time-based expiration, severity can escalate, duplicate evidence links are avoided, and closed windows remain historical. Ambiguous historical metric keys without identity cannot be automatically resolved. Recovery is represented by status and window end. Standalone log recovery and history outside the bounded event selection remain limitations.
+
+Detection uses the internal database and does not contact targets. The existing read-only bridge/collector topology is unchanged. Verification: 19 focused tests passed; full backend 69 passed and 1 opt-in live test skipped. Revision `0002_integrity_hardening` on the isolated Phase 4A test database aligns evidence ORM writes with database constraints. `platform_internal` remains at `0001_initial_schema`, with zero violations in all nine preflight checks and 800 legacy health events missing normalized status at inspection. Deployment requires explicit approval for `0002` and fresh normalized health telemetry.
 
 ## Phase 3C collection bridge
 
