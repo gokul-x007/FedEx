@@ -100,8 +100,9 @@ erDiagram
 5. **LLM isolation:** `LLM_PROVIDER=none` is the default. Optional LLM explanation providers remain unimplemented until Phase 5 and will be strictly non-authoritative.
 6. **Simulated telemetry labelling:** `TelemetryProvenance.is_simulated` and `telemetry_events.is_simulated` preserve simulated vs. live identity.
 
-## Current API Surface
+## Current API Surface (Phase 3A)
 
-- `GET /api/v1/health` — Returns `status` (`"ok"` | `"degraded"`), `platform` (`"the platform"`), `phase` (`2`), `request_id` (also in `X-Request-ID`), `llm_provider`, and real `database_status` (`"connected"` | `"not_configured"` | `"unavailable"`).
+- `GET /api/v1/health` — Returns `status` (`"ok"` | `"degraded"`), `platform` (`"the platform"`), `phase` (`3`), `request_id` (also in `X-Request-ID`), `llm_provider`, and real `database_status` (`"connected"` | `"not_configured"` | `"unavailable"`).
+- `POST /api/v1/telemetry/events` (`app/api/telemetry.py`) — Inbound-only telemetry ingestion accepting a single `TelemetryEvent` or bounded batch `{"events": [...]}` (1–100 events, max 1 MiB). Validates Pydantic contracts, enforces `target_id` / `service_id` ownership, deduplicates idempotent `event_id` replays per target, persists atomically via `TelemetryEventRepository`, records an internal `AuditEvent` (`scope="platform_internal"`, `category="internal_db_write"`), and fails safely with `503` without leaking credentials if the internal DB is unavailable.
 
-No incident, ingestion, collection, analysis, command, or mutation routes are exposed yet.
+No target-mutation, command, execution, incident, collection, or analysis routes are exposed.

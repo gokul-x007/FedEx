@@ -7,17 +7,25 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from app.api import telemetry_router
 from app.core.config import Settings, get_settings
-from app.db.session import DatabaseStatus, check_database_connectivity, dispose_engine
+from app.db.session import (
+    DatabaseConnectionError,
+    DatabaseNotConfiguredError,
+    DatabaseStatus,
+    check_database_connectivity,
+    dispose_engine,
+)
 
 logger = logging.getLogger("platform.api")
 
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
-PHASE_NUMBER = 2
+PHASE_NUMBER = 3
 
 
 class HealthResponse(BaseModel):
@@ -56,10 +64,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title=cfg.platform_name,
-        version="0.2.0",
+        version="0.3.0-alpha",
         description=(
             "Read-only, system-agnostic incident root cause analysis platform. "
-            "Phase 2: telemetry contracts, internal PostgreSQL schema, migrations, and repositories."
+            "Phase 3A: validated inbound telemetry ingestion API."
         ),
         lifespan=lifespan,
     )
@@ -81,6 +89,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response.headers["X-Request-ID"] = request_id
         return response
 
+    @app.exception_handler(DatabaseNotConfiguredError)
+    @app.exception_handler(DatabaseConnectionError)
+    async def database_unavailable_handler(request: Request, _exc: Exception) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", _resolve_request_id(None))
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"detail": "Internal database is unavailable.", "request_id": request_id},
+            headers={"X-Request-ID": request_id},
+        )
+
     @app.get("/api/v1/health", response_model=HealthResponse, tags=["health"])
     def get_health(request: Request) -> HealthResponse:
         db_status = check_database_connectivity(cfg)
@@ -95,6 +113,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             llm_provider=cfg.llm_provider,
             database_status=db_status,
         )
+
+    app.include_router(telemetry_router)
 
     return app
 

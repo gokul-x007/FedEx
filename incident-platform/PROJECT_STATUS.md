@@ -2,7 +2,7 @@
 
 - **Project / Team:** FedEx × IITM SMART Center Incident Intelligence Platform — Team Nexora (code/API/UI currently use neutral placeholder `"the platform"` pending explicit rename confirmation)
 - **Repository location:** `C:\FedEx\incident-platform\` (inside git repo `C:\FedEx`, branch `main`, remote `origin: https://github.com/gokul-x007/FedEx.git`)
-- **Current phase:** **Phase 2 & Phase 2.1 — Contracts, Database Foundation & Integrity Hardening** (**complete and verified — 30/30 backend tests passed; uncommitted; ready for local commit and Phase 3 approval**)
+- **Current phase:** **Phase 3A — Telemetry Ingestion API** (**implemented and verified — 38/38 backend tests passed; uncommitted**; Phase 3B simulators & read-only adapters not started)
 - **Last updated:** 2026-12-21
 
 ## Phase Gate Summary
@@ -10,8 +10,9 @@
 | Phase | Scope | Status |
 | :--- | :--- | :--- |
 | **Phase 1** | Foundation (monorepo, FastAPI health, React shell, Compose, Postgres container, docs, tests, Vitest upgrade, frontend rebuild docs) | **Complete & pushed** (`2cb5422`, `32edc51`, `242d93e`) |
-| **Phase 2 & 2.1** | Telemetry contracts (6 types), SQLAlchemy 2.0 + PostgreSQL 16, 10 ORM models, Alembic `0001` & `0002_integrity_hardening`, preflight preservation test, 10 repositories with cross-record validation, live DB health check, tests | **Complete & verified — uncommitted** (`30/30` backend tests passed; `0002` NOT applied to `platform_internal`; `platform-backend` container rebuilt at `0002` head) |
-| Phase 3 | Simulators & adapters (Target A shop API + Postgres + exhaustion scenario first; separate failure injector; then Target B) | **Not started** |
+| **Phase 2 & 2.1** | Telemetry contracts, SQLAlchemy 2.0 + PostgreSQL 16, 10 ORM models, Alembic `0001` & `0002_integrity_hardening`, preflight test, 10 repositories, live DB health | **Complete & committed** (`b2a0b07`, pushed; `0002` NOT applied to `platform_internal`) |
+| **Phase 3A** | Inbound telemetry ingestion API (`POST /api/v1/telemetry/events`), single/batch atomic persistence, ownership & idempotency checks, 503 DB error handling, 8 integration tests | **Complete & verified — uncommitted** (`38/38` backend tests passed; `platform-backend` rebuilt & healthy) |
+| Phase 3B | Simulators & adapters (Target A shop API + Postgres + exhaustion scenario first; separate failure injector; read-only adapters; then Target B) | **Not started** |
 | Phase 4 | Detection (rolling median/MAD baseline, missing-signal, what-changed) & NetworkX dependency graph | Not started |
 | Phase 5 | LangGraph investigation workflow, deterministic confidence engine, abstention, optional LLM explanation | Not started |
 | Phase 6 | Full React dashboard (timeline replay, Cytoscape.js graph, report, evidence, read-only audit proof) | Not started |
@@ -21,48 +22,43 @@
 
 | Capability | Status | Evidence / Notes |
 | :--- | :--- | :--- |
-| Universal Pydantic v2 telemetry contracts (6 types) | Implemented & verified (uncommitted) | `app/models/telemetry.py`; 14 tests in `test_telemetry_contracts.py` passed |
-| SQLAlchemy 2.0 engine, session lifecycle, safe `SELECT 1` probe | Implemented & verified (uncommitted) | `app/db/base.py`, `app/db/session.py`; live `database_status: "connected"` |
-| 10 PostgreSQL ORM models + Phase 2.1 cross-record integrity | Implemented & verified (uncommitted) | `app/db/models.py`; composite UQs/FKs, `target_id` on `hypotheses`/`evidence`, CHECK constraints |
+| Universal Pydantic v2 telemetry contracts (6 types) | Implemented & verified | `app/models/telemetry.py`; 14 tests in `test_telemetry_contracts.py` passed |
+| SQLAlchemy 2.0 engine, session lifecycle, safe `SELECT 1` probe | Implemented & verified | `app/db/base.py`, `app/db/session.py`; live `database_status: "connected"` |
+| 10 PostgreSQL ORM models + Phase 2.1 cross-record integrity | Implemented & verified | `app/db/models.py`; composite UQs/FKs, `target_id` on `hypotheses`/`evidence`, CHECK constraints |
 | Alembic migration `0001_initial_schema` | Applied to `platform_internal` | `alembic_version` = `0001_initial_schema` |
-| Alembic migration `0002_integrity_hardening` | Verified on disposable DBs & present in `platform-backend` image | **NOT applied** to `platform_internal`; `upgrade → downgrade → upgrade` passed on `platform_test_phase2` |
-| Migration `0002` preflight abort/preservation test | Implemented & verified (uncommitted) | `test_migration_0002_preflight_aborts_and_preserves_legacy_data` passed on disposable `platform_test_phase2_preflight` |
-| Parameterized repository layer (10 repositories) | Implemented & verified (uncommitted) | `app/db/repositories.py`; includes `RelationshipIntegrityError` (not yet re-exported from `app/db/__init__.py`) |
-| Ground-truth label isolation | Implemented & verified (uncommitted) | Verified by `test_ground_truth_labels_are_isolated_from_schema_and_repos` |
-| Live DB status in `GET /api/v1/health` | Verified on rebuilt `platform-backend` | Returns `connected` (live Docker), `not_configured`, or `degraded`/`unavailable` (no credential leak) |
-| `.gitignore` / `.dockerignore` for `backend/build/` | Completed (uncommitted) | Added `backend/build/` (`.gitignore`) and `backend/build` (`.dockerignore`); directory preserved on disk (not deleted) |
-| Read-only target adapters & safety guard | Not implemented (Phase 3) | Empty `app/adapters/` |
-| Simulators (Target A / Target B) & isolated failure injector | Not implemented (Phase 3) | `.gitkeep` placeholders only |
+| Alembic migration `0002_integrity_hardening` | Verified on disposable DBs & present in `platform-backend` image | **NOT applied** to `platform_internal`; `upgrade → downgrade → upgrade` and preflight preservation tests passed |
+| Parameterized repository layer (10 repositories) | Implemented & verified | `app/db/repositories.py`; `RelationshipIntegrityError` exported in `app/db/__init__.py` |
+| Inbound telemetry ingestion API (`POST /api/v1/telemetry/events`) | Implemented & verified (uncommitted) | `app/api/telemetry.py`; 8 integration tests in `test_telemetry_ingestion.py` passed on disposable `platform_test_phase3a` |
+| Ground-truth label isolation | Implemented & verified | Verified by `test_ground_truth_labels_are_isolated_from_schema_and_repos` |
+| Live DB status in `GET /api/v1/health` | Verified on rebuilt `platform-backend` | Returns `phase: 3`, `connected` (live Docker), `not_configured`, or `degraded`/`unavailable` (no credential leak) |
+| Read-only target adapters, simulators & isolated failure injector | Not implemented (Phase 3B) | Empty `app/adapters/`, `.gitkeep` placeholders only |
 | Detection, NetworkX graph, LangGraph workflow, confidence engine | Not implemented (Phases 4–5) | Empty package dirs only |
 | Optional LLM provider (Ollama / Azure OpenAI) | Not implemented (Phase 5) | Config fields exist; default `LLM_PROVIDER=none`; Ollama not installed locally |
 
 ## Verification & Git Summary
 
-- **Git commits (all 3 pushed to `origin/main`):**
+- **Git commits (pushed to `origin/main`):**
   - `2cb5422` — `Phase 1: establish incident-platform foundation`
   - `32edc51` — `Security: upgrade Vitest and resolve npm advisories`
   - `242d93e` — `Docs: record frontend Docker rebuild and verification`
-- **Working tree:** Phase 2 and Phase 2.1 code, migrations, tests, ignore rules, and documentation updates are **uncommitted** and **unpushed**.
+  - `b2a0b07` — `Phase 2: implement database foundation and integrity hardening`
+- **Working tree:** Phase 3A code, `RelationshipIntegrityError` export, tests, and documentation updates are **uncommitted** and **unpushed**.
 - **Backend tests (latest executed run — host venv against disposable DBs):**
   - Command: `.\.venv\Scripts\python.exe -m pytest` (in `backend/`)
-  - Result: **`30 passed, 0 failed, 0 skipped, 1 warning in 12.33s`**
-    - `test_database_and_models.py`: **9 passed** (includes `upgrade → downgrade → upgrade` on `platform_test_phase2` and preflight abort/preservation on `platform_test_phase2_preflight`)
+  - Result: **`38 passed, 0 failed, 0 skipped, 1 warning in 7.86s`**
+    - `test_database_and_models.py`: **9 passed**
     - `test_health.py`: **7 passed**
     - `test_telemetry_contracts.py`: **14 passed**
+    - `test_telemetry_ingestion.py`: **8 passed**
     - Warning: `StarletteDeprecationWarning` (`httpx` vs `httpx2`, external, non-blocking).
-- **Migration status:**
-  - Host repository head (`alembic heads`): **`0002_integrity_hardening (head)`**
-  - Disposable DB verification: `upgrade → downgrade → upgrade` passed on `platform_test_phase2`; preflight abort & legacy row preservation passed on `platform_test_phase2_preflight`; both disposable DBs dropped cleanly.
-  - Live internal DB `platform_internal` (owner role `platform_dev`): **`0001_initial_schema`** (`0002` NOT applied).
-  - Running `platform-backend` container: rebuilt with Phase 2.1 (`alembic heads` → `0002_integrity_hardening (head)`, `alembic current` → `0001_initial_schema`).
-- **Frontend verification (latest run):**
-  - Host Windows: `npx.cmd tsc --noEmit` → **exit 0**; `npm.cmd run build` and `npm.cmd test` blocked by Windows Application Control policy on `rollup.win32-x64-msvc.node` (`ERR_DLOPEN_FAILED`).
-  - Inside `platform-frontend` Linux container: `npx tsc --noEmit` → **exit 0**; `npm run build` → **exit 0** (`vite v6.4.6`, 29 modules, `2.95s`); `npm test` → **2 passed, 0 failed, 0 skipped** (`vitest v5.1.2`, `4.51s`).
-- **Docker Compose stack (`docker compose config -q` exit 0; `docker compose ps`):**
-  - `platform-postgres` (`postgres:16-alpine`): `(healthy)`, `0.0.0.0:5432->5432/tcp`
-  - `platform-backend` (`incident-platform-backend`): Rebuilt & recreated, `(healthy)`, `0.0.0.0:8000->8000/tcp`
+- **Frontend verification:**
+  - Inside `platform-frontend` Linux container: `npx tsc --noEmit` → **exit 0**; `npm test` → **`2 passed, 0 failed, 0 skipped`** (`vitest v5.1.2`, `2.54s`). (On Windows host, `tsc --noEmit` passes while `rollup.win32-x64-msvc.node` is blocked by Application Control.)
+- **Docker Compose stack (`docker compose ps`):**
+  - `platform-postgres` (`postgres:16-alpine`): `(healthy)`, `0.0.0.0:5432->5432/tcp` (`platform_internal` remains at `0001_initial_schema`)
+  - `platform-backend` (`incident-platform-backend`): Rebuilt & recreated with Phase 3A, `(healthy)`, `0.0.0.0:8000->8000/tcp`
   - `platform-frontend` (`incident-platform-frontend`): `(healthy)`, `0.0.0.0:5173->5173/tcp`
-  - Live `GET http://localhost:8000/api/v1/health` & `GET http://localhost:5173/api/v1/health` → HTTP `200`, `phase: 2`, `status: "ok"`, `database_status: "connected"`.
+  - Live `GET http://localhost:8000/api/v1/health` & `GET http://localhost:5173/api/v1/health` → HTTP `200`, `phase: 3`, `status: "ok"`, `database_status: "connected"`.
+  - Live `POST http://localhost:8000/api/v1/telemetry/events` with `{"events":[]}` → HTTP `422` (validation enforced, no DB write).
 
 ## Known Issues & Non-Blocking Items
 

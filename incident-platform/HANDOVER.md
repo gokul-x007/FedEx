@@ -10,21 +10,17 @@ This document is a **self-contained handover** for a teammate or AI coding agent
 - **Product naming:** Code, API responses, and UI currently use neutral placeholder `"the platform"` (Team: `Nexora`). Do **not** rename code/API/UI unless the user explicitly approves.
 - **Git state:**
   - Branch: `main`, tracking `origin/main` (`https://github.com/gokul-x007/FedEx.git`).
-  - **All 3 Phase 1 commits are pushed to `origin/main`:**
-    1. `2cb5422` — `Phase 1: establish incident-platform foundation`
-    2. `32edc51` — `Security: upgrade Vitest and resolve npm advisories`
-    3. `242d93e` — `Docs: record frontend Docker rebuild and verification`
-  - **Phase 2 and Phase 2.1 are implemented in the working tree, uncommitted and unpushed.**
-  - Documentation and ignore-rule cleanup (`.gitignore`, `.dockerignore`, and the 5 markdown docs) are also **uncommitted**.
+  - **Committed & pushed to `origin/main`:** `2cb5422` (Phase 1), `32edc51` (Vitest upgrade), `242d93e` (Frontend Docker rebuild docs), `b2a0b07` (Phase 2 & 2.1 database foundation and integrity hardening).
+  - **Phase 3A (`POST /api/v1/telemetry/events`) is implemented in the working tree, uncommitted and unpushed.**
 - **Migration state (critical — do not confuse these three states):**
   - **Host repository head (`alembic heads`):** `0002_integrity_hardening` (revises `0001_initial_schema`).
   - **Live internal DB `platform_internal` (owner/role `platform_dev`):** **`0001_initial_schema`** — migration `0002` has **NOT** been applied. (Note: there is **no** database named `platform_dev`; `platform_dev` is the PostgreSQL user/role.)
-  - **Running `platform-backend` Docker container:** rebuilt with Phase 2.1 (`alembic heads` → `0002_integrity_hardening (head)`, `alembic current` → `0001_initial_schema`).
+  - **Running `platform-backend` Docker container:** rebuilt with Phase 3A (`alembic heads` → `0002_integrity_hardening (head)`, `alembic current` → `0001_initial_schema`).
 - **Test state:**
-  - **Backend (`.\.venv\Scripts\python.exe -m pytest`):** **`30 passed, 0 failed, 0 skipped, 1 warning in 12.33s`** (`9` in `test_database_and_models.py` including `test_migration_0002_preflight_aborts_and_preserves_legacy_data`, `7` in `test_health.py`, `14` in `test_telemetry_contracts.py`; warning is external `StarletteDeprecationWarning` on `httpx` vs `httpx2`).
-  - **Frontend (`platform-frontend` container):** `tsc --noEmit` exit `0`, `npm run build` exit `0`, `npm test` **`2 passed`** (`vitest v5.1.2`). (On the Windows host, `tsc --noEmit` passes, while `rollup.win32-x64-msvc.node` is blocked by Windows Application Control.)
-  - Disposable test databases (`platform_test_phase2`, `platform_test_phase2_preflight`) were created and dropped cleanly; `platform_internal` remains untouched at `0001_initial_schema`.
-- **Phase gate:** **Phase 2 & Phase 2.1 are complete and verified (uncommitted). Phase 3 has NOT started.** Do not implement Phase 3 without explicit user approval.
+  - **Backend (`.\.venv\Scripts\python.exe -m pytest`):** **`38 passed, 0 failed, 0 skipped, 1 warning in 7.86s`** (`9` in `test_database_and_models.py`, `7` in `test_health.py`, `14` in `test_telemetry_contracts.py`, `8` in `test_telemetry_ingestion.py`; warning is external `StarletteDeprecationWarning` on `httpx` vs `httpx2`).
+  - **Frontend (`platform-frontend` container):** `tsc --noEmit` exit `0`, `npm test` **`2 passed`** (`vitest v5.1.2`). (On the Windows host, `tsc --noEmit` passes, while `rollup.win32-x64-msvc.node` is blocked by Windows Application Control.)
+  - Disposable test databases (`platform_test_phase2`, `platform_test_phase2_preflight`, `platform_test_phase3a`) were created and dropped cleanly; `platform_internal` remains untouched at `0001_initial_schema`.
+- **Phase gate:** **Phase 3A is complete and verified (uncommitted). Phase 3B (simulators, failure injector, read-only adapters) has NOT started.** Do not implement Phase 3B without explicit user approval.
 
 ---
 

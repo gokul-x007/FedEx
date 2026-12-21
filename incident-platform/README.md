@@ -2,8 +2,8 @@
 
 Read-only, system-agnostic incident root cause analysis platform built for the FedEx x IITM SMART Center Hackathon.
 
-> **Current Phase:** Phase 2 & Phase 2.1 — Contracts, Database Foundation & Integrity Hardening (**complete and verified**; uncommitted in working tree; awaiting local commit and approval before Phase 3).
-> Repository and `platform-backend` container migration head is `0002_integrity_hardening`. Live internal database `platform_internal` (owner role `platform_dev`) remains at `0001_initial_schema` (migration `0002` intentionally not applied). No telemetry adapters, simulators, failure injector, anomaly detection, investigation agents, or frontend dashboard features are implemented yet.
+> **Current Phase:** Phase 3A — Telemetry Ingestion API (**implemented and verified**; uncommitted in working tree; Phase 3B simulators & read-only adapters not yet started).
+> `POST /api/v1/telemetry/events` accepts a single validated telemetry event or a bounded batch (1–100 events, max 1 MiB) and persists it atomically into the platform's internal PostgreSQL database. `platform_internal` remains at `0001_initial_schema` (migration `0002` intentionally not applied). No simulators, read-only target adapters, failure injector, anomaly detection, investigation agents, or frontend dashboard features are implemented yet.
 
 ## Architectural Principles
 
@@ -133,7 +133,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 ```
 
-> `tests/test_database_and_models.py` runs real Alembic (`upgrade head` → `downgrade base` → `upgrade head`) and ORM integrity tests against a disposable database (`platform_test_phase2`) on the running PostgreSQL container, then drops it. The backend suite collects **29 tests** (`8` DB + `7` health + `14` telemetry); previously verified Docker run reported **29 passed, 1 external deprecation warning** (`StarletteDeprecationWarning`).
+> `tests/test_database_and_models.py` and `tests/test_telemetry_ingestion.py` run real Alembic and ORM integration tests against disposable databases (`platform_test_phase2`, `platform_test_phase2_preflight`, `platform_test_phase3a`) on the running PostgreSQL container, then drop them. The backend suite collects and runs **38 tests** (`9` DB/migration + `7` health + `14` telemetry contracts + `8` ingestion API).
 
 ### Frontend (`frontend/`)
 
@@ -146,15 +146,17 @@ npm.cmd test
 npm.cmd run dev
 ```
 
-## Phase 2 Health Contract
+## API Contracts (Phase 3A)
 
-`GET /api/v1/health` returns JSON and echoes `X-Request-ID` in the response header:
+### `GET /api/v1/health`
+
+Returns JSON and echoes `X-Request-ID` in the response header:
 
 ```json
 {
   "status": "ok",
   "platform": "the platform",
-  "phase": 2,
+  "phase": 3,
   "request_id": "<uuid4-or-valid-inbound-id>",
   "llm_provider": "none",
   "database_status": "connected"
@@ -162,6 +164,10 @@ npm.cmd run dev
 ```
 
 Possible `database_status` values: `"connected"`, `"not_configured"`, `"unavailable"` (when `"unavailable"`, `status` becomes `"degraded"` and no database credentials or DSN details are returned).
+
+### `POST /api/v1/telemetry/events`
+
+Accepts either a single `TelemetryEvent` JSON object or a bounded batch `{"events": [...]}` (`1` to `100` events, max `1 MiB` payload). Validates all events via the Phase 2 Pydantic v2 contracts, verifies `target_id` and `service_id` ownership in PostgreSQL, deduplicates idempotent `event_id` replays for the same target (`200 OK`), rejects cross-target `event_id` conflicts (`422`), persists atomically in one transaction, and records an internal `internal_db_write` audit event. Returns `201 Created` when new events are persisted.
 
 ## Documentation Index
 

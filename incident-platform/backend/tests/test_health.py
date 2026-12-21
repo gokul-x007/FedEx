@@ -18,7 +18,7 @@ def test_health_endpoint_defaults() -> None:
     body = response.json()
     assert body["status"] == "ok"
     assert body["platform"] == "the platform"
-    assert body["phase"] == 2
+    assert body["phase"] == 3
     assert body["llm_provider"] == "none"
     assert body["database_status"] == "not_configured"
     # Valid generated UUID4 correlation ID echoed in both body and header.

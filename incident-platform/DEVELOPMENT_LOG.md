@@ -281,6 +281,26 @@ Completed full Phase 2 & Phase 2.1 verification:
 
 ---
 
+## 2026-12-21 — Phase 3A: Telemetry Ingestion API
+
+Implemented inbound telemetry ingestion on top of the committed Phase 2 foundation (`b2a0b07`):
+
+- **Created `backend/app/api/telemetry.py`:**
+  - `POST /api/v1/telemetry/events` accepting either a single `TelemetryEvent` or `TelemetryBatchRequest` (`1` to `100` events, max `1 MiB` payload via `Content-Length` guard).
+  - Reuses existing Pydantic v2 contracts, `TargetRepository`, `TelemetryEventRepository`, and `AuditEventRepository` (`scope="platform_internal"`, `category="internal_db_write"`).
+  - Enforces target existence (`404`), service existence (`404`) and target ownership (`422`), idempotent `event_id` deduplication for the same target (`200 OK`), cross-target `event_id` conflict rejection (`422`), single-transaction batch atomicity, and safe `503` handling without leaking DSNs/credentials.
+- **Updated `backend/app/db/__init__.py`:** re-exported `RelationshipIntegrityError`.
+- **Updated `backend/app/api/__init__.py` & `backend/app/main.py`:** mounted `telemetry_router`, bumped `PHASE_NUMBER = 3` (`version="0.3.0-alpha"`), added `DatabaseNotConfiguredError` / `DatabaseConnectionError` → `503` handler.
+- **Tests:** updated `phase == 3` in `test_health.py` and `test_database_and_models.py`; added `backend/tests/test_telemetry_ingestion.py` (8 integration tests on disposable `platform_test_phase3a`).
+- **Verification:**
+  - `.\.venv\Scripts\python.exe -m pytest` → **`38 passed, 0 failed, 0 skipped, 1 warning in 7.86s`**.
+  - Rebuilt & recreated `platform-backend` only (`docker compose build backend` + `up -d --no-deps backend`).
+  - `platform-frontend` container: `npx tsc --noEmit` exit `0`, `npm test` **`2 passed, 0 failed, 0 skipped`**.
+  - `platform_internal.alembic_version` confirmed untouched at `0001_initial_schema`.
+  - Live `GET /api/v1/health` (direct & proxied) → HTTP `200`, `phase: 3`, `database_status: "connected"`; `POST /api/v1/telemetry/events` with `{"events":[]}` → HTTP `422`.
+
+---
+
 ## Next Gate
 
-Phase 2 & Phase 2.1 are **complete and verified** (all changes remain uncommitted in the working tree for review). Ready for local Git commit and explicit approval to begin **Phase 3 — Simulators and read-only adapters**.
+Phase 3A is complete and verified (changes uncommitted in working tree). Waiting for explicit user approval before committing Phase 3A and starting **Phase 3B — Simulators, isolated failure injector, and read-only target adapters**.
