@@ -82,10 +82,161 @@ services:
     networks:
       - platform_internal
 
+  telemetry-collector:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    container_name: platform-telemetry-collector
+    restart: unless-stopped
+    command: ["python", "-m", "app.collection"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-platform_dev}:${POSTGRES_PASSWORD:-change_me_local_dev_only}@postgres:5432/${POSTGRES_DB:-platform_internal}
+      TELEMETRY_BRIDGE_URL: http://telemetry-bridge:8010
+      TELEMETRY_INGEST_URL: http://backend:8000/api/v1/telemetry/events
+      COLLECTION_INTERVAL_SECONDS: ${COLLECTION_INTERVAL_SECONDS:-10}
+      COLLECTION_BATCH_SIZE: ${COLLECTION_BATCH_SIZE:-100}
+    depends_on:
+      backend:
+        condition: service_healthy
+      telemetry-bridge:
+        condition: service_healthy
+      demo-bootstrap:
+        condition: service_completed_successfully
+    networks:
+      - platform_internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os; os.kill(1, 0)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  demo-bootstrap:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    container_name: platform-demo-bootstrap
+    restart: "no"
+    command: ["python", "-m", "app.bootstrap_demo"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-platform_dev}:${POSTGRES_PASSWORD:-change_me_local_dev_only}@postgres:5432/${POSTGRES_DB:-platform_internal}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - platform_internal
+
+  telemetry-bridge:
+    build:
+      context: .
+      dockerfile: docker/telemetry-bridge.Dockerfile
+    container_name: target-a-telemetry-bridge
+    restart: unless-stopped
+    environment:
+      TARGET_OBSERVABILITY_URL: http://target-a-shop-api:8001/observability/telemetry
+    depends_on:
+      target-a-shop-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+      - platform_internal
+      - target_a_net
+
+  target-a-postgres:
+    image: postgres:16-alpine
+    container_name: target-a-postgres
+    restart: unless-stopped
+    command: ["postgres", "-c", "max_connections=20"]
+    environment:
+      POSTGRES_DB: ${TARGET_A_DB:-target_a_shop}
+      POSTGRES_USER: ${TARGET_A_DB_USER:-shop_user}
+      POSTGRES_PASSWORD: ${TARGET_A_DB_PASSWORD:-shop_local_dev_only}
+    ports:
+      - "${TARGET_A_DB_PORT:-5433}:5432"
+    volumes:
+      - target_a_postgres_data:/var/lib/postgresql/data
+      - ./simulators/database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    networks:
+      - target_a_net
+
+  target-a-shop-api:
+    build:
+      context: .
+      dockerfile: docker/shop-api.Dockerfile
+    container_name: target-a-shop-api
+    restart: unless-stopped
+    environment:
+      SHOP_DATABASE_URL: postgresql+psycopg://${TARGET_A_DB_USER:-shop_user}:${TARGET_A_DB_PASSWORD:-shop_local_dev_only}@target-a-postgres:5432/${TARGET_A_DB:-target_a_shop}
+      SHOP_POOL_SIZE: ${SHOP_POOL_SIZE:-3}
+      SHOP_MAX_OVERFLOW: ${SHOP_MAX_OVERFLOW:-2}
+      SHOP_POOL_TIMEOUT_SECONDS: ${SHOP_POOL_TIMEOUT_SECONDS:-0.5}
+    ports:
+      - "${TARGET_A_API_PORT:-8001}:8001"
+    depends_on:
+      target-a-postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+      - target_a_net
+
+  target-a-failure-injector:
+    build:
+      context: .
+      dockerfile: docker/failure-injector.Dockerfile
+    container_name: target-a-failure-injector
+    restart: unless-stopped
+    environment:
+      INJECTOR_TARGET_DB_URL: postgresql://${TARGET_A_DB_USER:-shop_user}:${TARGET_A_DB_PASSWORD:-shop_local_dev_only}@target-a-postgres:5432/${TARGET_A_DB:-target_a_shop}
+      INJECTOR_DEFAULT_HOLD_CONNECTIONS: ${INJECTOR_DEFAULT_HOLD_CONNECTIONS:-18}
+    ports:
+      - "${TARGET_A_INJECTOR_PORT:-8090}:8090"
+    depends_on:
+      target-a-postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3)"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+      - target_a_net
+
 volumes:
   # Stores only the platform's internal data (never an investigated target DB).
   postgres_internal_data:
+  # Disposable simulated Target A database volume.
+  target_a_postgres_data:
 
 networks:
   platform_internal:
+    driver: bridge
+  target_a_net:
     driver: bridge

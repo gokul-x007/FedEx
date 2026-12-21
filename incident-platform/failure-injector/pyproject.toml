@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "target-a-failure-injector"
+version = "0.1.0"
+description = "Isolated failure injector for disposable Target A simulator only."
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.115.0,<1.0.0",
+    "uvicorn[standard]>=0.32.0,<1.0.0",
+    "pydantic>=2.10.0,<3.0.0",
+    "pydantic-settings>=2.6.0,<3.0.0",
+    "psycopg[binary]>=3.2.3,<4.0.0",
+]
+
+[tool.setuptools]
+py-modules = ["app", "controller"]

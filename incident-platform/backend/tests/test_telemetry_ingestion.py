@@ -25,7 +25,7 @@ from app.db import (
     TelemetryEventRepository,
     get_db_session,
 )
-from app.db.session import dispose_engine
+from app.db.session import DatabaseNotConfiguredError, dispose_engine
 from app.main import create_app
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -37,7 +37,7 @@ ADMIN_DB_URL = os.getenv(
 )
 TEST_DB_NAME = "platform_test_phase3a"
 TEST_DB_URL = os.getenv(
-    "TEST_DATABASE_URL",
+    "TEST_INGEST_DATABASE_URL",
     f"postgresql+psycopg://platform_dev:change_me_local_dev_only@localhost:5432/{TEST_DB_NAME}",
 )
 
@@ -467,8 +467,12 @@ def test_ingest_database_failure_returns_503_without_leaking_secrets(
     assert "secret_user" not in response.text
     assert "secret_pass" not in response.text
 
-    # Also verify unconfigured DB returns 503 cleanly without 500 or secret leak.
+    # Explicitly exercise the same dependency failure that occurs when DATABASE_URL
+    # is absent; test runs may have a compose-provided DATABASE_URL in process env.
     unconfigured_app = create_app(Settings(_env_file=None, database_url=None))
+    def _unconfigured_session():
+        raise DatabaseNotConfiguredError("Internal platform database URL is not configured.")
+    unconfigured_app.dependency_overrides[get_db_session] = _unconfigured_session
     with TestClient(unconfigured_app) as unconfigured_client:
         res = unconfigured_client.post(
             "/api/v1/telemetry/events",

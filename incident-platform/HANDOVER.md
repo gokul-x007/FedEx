@@ -10,17 +10,18 @@ This document is a **self-contained handover** for a teammate or AI coding agent
 - **Product naming:** Code, API responses, and UI currently use neutral placeholder `"the platform"` (Team: `Nexora`). Do **not** rename code/API/UI unless the user explicitly approves.
 - **Git state:**
   - Branch: `main`, tracking `origin/main` (`https://github.com/gokul-x007/FedEx.git`).
-  - **Committed & pushed to `origin/main`:** `2cb5422` (Phase 1), `32edc51` (Vitest upgrade), `242d93e` (Frontend Docker rebuild docs), `b2a0b07` (Phase 2 & 2.1 database foundation and integrity hardening).
-  - **Phase 3A (`POST /api/v1/telemetry/events`) is implemented in the working tree, uncommitted and unpushed.**
+  - **Committed & pushed / local:** `2cb5422` (Phase 1), `32edc51` (Vitest), `242d93e` (Frontend rebuild docs), `b2a0b07` (Phase 2), `53028b1` (Phase 3A: telemetry ingestion API).
+  - **Phase 3B (Target A simulator, `target-a-postgres`, isolated `failure-injector`) is implemented in the working tree, uncommitted and unpushed.**
 - **Migration state (critical — do not confuse these three states):**
   - **Host repository head (`alembic heads`):** `0002_integrity_hardening` (revises `0001_initial_schema`).
-  - **Live internal DB `platform_internal` (owner/role `platform_dev`):** **`0001_initial_schema`** — migration `0002` has **NOT** been applied. (Note: there is **no** database named `platform_dev`; `platform_dev` is the PostgreSQL user/role.)
-  - **Running `platform-backend` Docker container:** rebuilt with Phase 3A (`alembic heads` → `0002_integrity_hardening (head)`, `alembic current` → `0001_initial_schema`).
+  - **Live internal DB `platform_internal` (owner/role `platform_dev`):** **`0001_initial_schema`** — migration `0002` has **NOT** been applied.
+  - **Running `platform-backend` Docker container:** `alembic heads` → `0002_integrity_hardening (head)`, `alembic current` → `0001_initial_schema`.
 - **Test state:**
-  - **Backend (`.\.venv\Scripts\python.exe -m pytest`):** **`38 passed, 0 failed, 0 skipped, 1 warning in 7.86s`** (`9` in `test_database_and_models.py`, `7` in `test_health.py`, `14` in `test_telemetry_contracts.py`, `8` in `test_telemetry_ingestion.py`; warning is external `StarletteDeprecationWarning` on `httpx` vs `httpx2`).
-  - **Frontend (`platform-frontend` container):** `tsc --noEmit` exit `0`, `npm test` **`2 passed`** (`vitest v5.1.2`). (On the Windows host, `tsc --noEmit` passes, while `rollup.win32-x64-msvc.node` is blocked by Windows Application Control.)
-  - Disposable test databases (`platform_test_phase2`, `platform_test_phase2_preflight`, `platform_test_phase3a`) were created and dropped cleanly; `platform_internal` remains untouched at `0001_initial_schema`.
-- **Phase gate:** **Phase 3A is complete and verified (uncommitted). Phase 3B (simulators, failure injector, read-only adapters) has NOT started.** Do not implement Phase 3B without explicit user approval.
+  - **Backend (`.\.venv\Scripts\python.exe -m pytest`):** **`39 passed, 0 failed, 0 skipped, 1 warning in 7.13s`** (`9` DB/migration, `7` health, `14` telemetry contracts, `9` ingestion API including streaming byte-limit check).
+  - **Target A Simulator (`.\.venv\Scripts\python.exe -m pytest simulators/shop-api/tests/test_shop_api.py`):** **`5 passed, 0 failed, 0 skipped, 1 warning in 1.93s`**.
+  - **Frontend (`platform-frontend` container):** `tsc --noEmit` exit `0`, `npm test` **`2 passed`** (`vitest v5.1.2`).
+  - `platform_internal` remains untouched at `0001_initial_schema`.
+- **Phase gate:** **Phase 3B is complete and verified (uncommitted). Phase 3C (read-only target adapters, safety guard, Target B) has NOT started.** Do not implement Phase 3C without explicit user approval.
 
 ---
 
@@ -225,6 +226,14 @@ npm.cmd audit
 ---
 
 ## 9. Hard Rules for the Next Agent
+
+### Phase 3C handover
+
+Phase 3D gap closure is complete in the uncommitted working tree: strict destination allowlists, streamed response bounds, collector audit/status, process healthcheck, actual container DNS-negative checks, and the automated normal -> exhaustion -> recovery E2E test are present.
+
+Verification is complete: Docker backend tests **45 passed**, simulator tests **5 passed**, frontend Vitest **2 passed**, and container TypeScript/build checks passed. The idempotent bootstrap was executed twice and retained exactly one Target A record with two services. Normal -> manual exhaustion -> recovery collection is verified.
+
+The uncommitted Phase 3C work adds `telemetry-bridge/`, `docker/telemetry-bridge.Dockerfile`, `backend/app/adapters/target_a.py`, `backend/app/collection.py`, and collection tests. Do not attach `backend` or `telemetry-collector` to `target_a_net`; only the bridge has both networks. Do not expose the failure injector through the bridge. Before declaring completion, run the suites using the project venv or Docker Desktop, seed/register Target A and its two fixed service UUIDs in the platform internal DB, then demonstrate normal -> manually injected exhaustion -> manual recovery.
 
 - Do **not** delete `backend/build/` unless the user asks.
 - Do **not** modify pushed commits (`2cb5422`, `32edc51`, `242d93e`).

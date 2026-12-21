@@ -2,7 +2,7 @@
 
 - **Project / Team:** FedEx × IITM SMART Center Incident Intelligence Platform — Team Nexora (code/API/UI currently use neutral placeholder `"the platform"` pending explicit rename confirmation)
 - **Repository location:** `C:\FedEx\incident-platform\` (inside git repo `C:\FedEx`, branch `main`, remote `origin: https://github.com/gokul-x007/FedEx.git`)
-- **Current phase:** **Phase 3A — Telemetry Ingestion API** (**implemented and verified — 38/38 backend tests passed; uncommitted**; Phase 3B simulators & read-only adapters not started)
+- **Current phase:** **Phase 3C — Target A read-only collection** (implemented, pending runtime verification; Phase 3B remains preserved and uncommitted).
 - **Last updated:** 2026-12-21
 
 ## Phase Gate Summary
@@ -11,8 +11,9 @@
 | :--- | :--- | :--- |
 | **Phase 1** | Foundation (monorepo, FastAPI health, React shell, Compose, Postgres container, docs, tests, Vitest upgrade, frontend rebuild docs) | **Complete & pushed** (`2cb5422`, `32edc51`, `242d93e`) |
 | **Phase 2 & 2.1** | Telemetry contracts, SQLAlchemy 2.0 + PostgreSQL 16, 10 ORM models, Alembic `0001` & `0002_integrity_hardening`, preflight test, 10 repositories, live DB health | **Complete & committed** (`b2a0b07`, pushed; `0002` NOT applied to `platform_internal`) |
-| **Phase 3A** | Inbound telemetry ingestion API (`POST /api/v1/telemetry/events`), single/batch atomic persistence, ownership & idempotency checks, 503 DB error handling, 8 integration tests | **Complete & verified — uncommitted** (`38/38` backend tests passed; `platform-backend` rebuilt & healthy) |
-| Phase 3B | Simulators & adapters (Target A shop API + Postgres + exhaustion scenario first; separate failure injector; read-only adapters; then Target B) | **Not started** |
+| **Phase 3A** | Inbound telemetry ingestion API (`POST /api/v1/telemetry/events`), single/batch atomic persistence, streaming byte-limit guard, ownership & idempotency checks, 9 integration tests | **Complete & committed** (`53028b1`) |
+| **Phase 3B** | Target A Shop API (`:8001`), Target A PostgreSQL (`:5433`), contract-compatible telemetry generator (6 types), isolated failure injector (`:8090`), DB exhaustion & recovery scenario, 5 simulator tests | **Complete & verified — uncommitted** (`5/5` simulator tests + `39/39` backend tests passed; all 6 Docker services `healthy`) |
+| Phase 3C | Read-only Target A adapters, fixed bridge, bounded collector | **Implemented; runtime verification pending** |
 | Phase 4 | Detection (rolling median/MAD baseline, missing-signal, what-changed) & NetworkX dependency graph | Not started |
 | Phase 5 | LangGraph investigation workflow, deterministic confidence engine, abstention, optional LLM explanation | Not started |
 | Phase 6 | Full React dashboard (timeline replay, Cytoscape.js graph, report, evidence, read-only audit proof) | Not started |
@@ -24,41 +25,36 @@
 | :--- | :--- | :--- |
 | Universal Pydantic v2 telemetry contracts (6 types) | Implemented & verified | `app/models/telemetry.py`; 14 tests in `test_telemetry_contracts.py` passed |
 | SQLAlchemy 2.0 engine, session lifecycle, safe `SELECT 1` probe | Implemented & verified | `app/db/base.py`, `app/db/session.py`; live `database_status: "connected"` |
-| 10 PostgreSQL ORM models + Phase 2.1 cross-record integrity | Implemented & verified | `app/db/models.py`; composite UQs/FKs, `target_id` on `hypotheses`/`evidence`, CHECK constraints |
+| 10 PostgreSQL ORM models + Phase 2.1 cross-record integrity | Implemented & verified | `app/db/models.py`; composite UQs/FKs, CHECK constraints |
 | Alembic migration `0001_initial_schema` | Applied to `platform_internal` | `alembic_version` = `0001_initial_schema` |
-| Alembic migration `0002_integrity_hardening` | Verified on disposable DBs & present in `platform-backend` image | **NOT applied** to `platform_internal`; `upgrade → downgrade → upgrade` and preflight preservation tests passed |
-| Parameterized repository layer (10 repositories) | Implemented & verified | `app/db/repositories.py`; `RelationshipIntegrityError` exported in `app/db/__init__.py` |
-| Inbound telemetry ingestion API (`POST /api/v1/telemetry/events`) | Implemented & verified (uncommitted) | `app/api/telemetry.py`; 8 integration tests in `test_telemetry_ingestion.py` passed on disposable `platform_test_phase3a` |
-| Ground-truth label isolation | Implemented & verified | Verified by `test_ground_truth_labels_are_isolated_from_schema_and_repos` |
-| Live DB status in `GET /api/v1/health` | Verified on rebuilt `platform-backend` | Returns `phase: 3`, `connected` (live Docker), `not_configured`, or `degraded`/`unavailable` (no credential leak) |
-| Read-only target adapters, simulators & isolated failure injector | Not implemented (Phase 3B) | Empty `app/adapters/`, `.gitkeep` placeholders only |
+| Alembic migration `0002_integrity_hardening` | Verified on disposable DBs | **NOT applied** to `platform_internal` |
+| Inbound telemetry ingestion API (`POST /api/v1/telemetry/events`) | Implemented & verified | `app/api/telemetry.py`; 9 tests in `test_telemetry_ingestion.py` passed (including streaming byte limit) |
+| Target A Shop API + PostgreSQL (`:8001` / `:5433`) | Implemented & verified (uncommitted) | `simulators/shop-api/`, `simulators/database/init.sql`; 5 tests passed |
+| Isolated failure injector (`:8090`, DB connection exhaustion) | Implemented & verified (uncommitted) | `failure-injector/`; live start/degraded/stop/healthy cycle verified |
+| Read-only Target A adapters and bounded collector | Implemented; runtime verification pending | Six fixed GET-only adapters, bridge, bounded collector, and tests added |
 | Detection, NetworkX graph, LangGraph workflow, confidence engine | Not implemented (Phases 4–5) | Empty package dirs only |
 | Optional LLM provider (Ollama / Azure OpenAI) | Not implemented (Phase 5) | Config fields exist; default `LLM_PROVIDER=none`; Ollama not installed locally |
 
 ## Verification & Git Summary
 
-- **Git commits (pushed to `origin/main`):**
-  - `2cb5422` — `Phase 1: establish incident-platform foundation`
-  - `32edc51` — `Security: upgrade Vitest and resolve npm advisories`
-  - `242d93e` — `Docs: record frontend Docker rebuild and verification`
-  - `b2a0b07` — `Phase 2: implement database foundation and integrity hardening`
-- **Working tree:** Phase 3A code, `RelationshipIntegrityError` export, tests, and documentation updates are **uncommitted** and **unpushed**.
-- **Backend tests (latest executed run — host venv against disposable DBs):**
-  - Command: `.\.venv\Scripts\python.exe -m pytest` (in `backend/`)
-  - Result: **`38 passed, 0 failed, 0 skipped, 1 warning in 7.86s`**
-    - `test_database_and_models.py`: **9 passed**
-    - `test_health.py`: **7 passed**
-    - `test_telemetry_contracts.py`: **14 passed**
-    - `test_telemetry_ingestion.py`: **8 passed**
-    - Warning: `StarletteDeprecationWarning` (`httpx` vs `httpx2`, external, non-blocking).
-- **Frontend verification:**
-  - Inside `platform-frontend` Linux container: `npx tsc --noEmit` → **exit 0**; `npm test` → **`2 passed, 0 failed, 0 skipped`** (`vitest v5.1.2`, `2.54s`). (On Windows host, `tsc --noEmit` passes while `rollup.win32-x64-msvc.node` is blocked by Application Control.)
-- **Docker Compose stack (`docker compose ps`):**
-  - `platform-postgres` (`postgres:16-alpine`): `(healthy)`, `0.0.0.0:5432->5432/tcp` (`platform_internal` remains at `0001_initial_schema`)
-  - `platform-backend` (`incident-platform-backend`): Rebuilt & recreated with Phase 3A, `(healthy)`, `0.0.0.0:8000->8000/tcp`
-  - `platform-frontend` (`incident-platform-frontend`): `(healthy)`, `0.0.0.0:5173->5173/tcp`
-  - Live `GET http://localhost:8000/api/v1/health` & `GET http://localhost:5173/api/v1/health` → HTTP `200`, `phase: 3`, `status: "ok"`, `database_status: "connected"`.
-  - Live `POST http://localhost:8000/api/v1/telemetry/events` with `{"events":[]}` → HTTP `422` (validation enforced, no DB write).
+### Phase 3D gap-closure verification (2026-12-21)
+
+- Live automated E2E test passed: normal -> externally initiated connection exhaustion -> recovery, with six telemetry kinds and distinguishable error/change evidence persisted through the bridge, collector, and Phase 3A ingestion path.
+- Bridge and collector destinations are fixed and fail closed; adapter reads are streamed with a 512 KiB ceiling. Collection records internal `target_read_*` audit entries and the collector has a process healthcheck.
+- Actual container DNS checks confirmed backend and collector cannot resolve Target A PostgreSQL or failure-injector; only the bridge is dual-homed. Alembic remains `0001_initial_schema`.
+
+### Phase 3C verification update (2026-12-21)
+
+- Ephemeral Docker backend test container: **45 passed, 1 warning** (adapter allowlist/GET-only behavior, timeout and response bounds, contracts, atomic ingestion, duplicate handling, and collection).
+- Target A simulator/failure-injector suite: **5 passed, 1 warning**. Frontend container: TypeScript check passed, Vitest **2 passed**, and production build passed.
+- Live normal -> connection exhaustion -> recovery collection succeeded; backend/collector are platform-only and the bridge is the sole dual-network service. `platform_internal` remains at Alembic `0001_initial_schema`.
+
+- **Git commits:** `2cb5422` (Phase 1), `32edc51` (Vitest), `242d93e` (Frontend rebuild docs), `b2a0b07` (Phase 2), `53028b1` (Phase 3A). Phase 3B changes are **uncommitted**.
+- **Backend tests:** `.\.venv\Scripts\python.exe -m pytest` (in `backend/`) → **`39 passed, 0 failed, 0 skipped, 1 warning in 7.13s`**
+- **Target A simulator tests:** `.\.venv\Scripts\python.exe -m pytest simulators/shop-api/tests/test_shop_api.py` → **`5 passed, 0 failed, 0 skipped, 1 warning in 1.93s`**
+- **Docker Compose stack (`docker compose ps`):** all **6** containers running and **`healthy`**:
+  - `platform_internal` network: `platform-postgres` (`:5432`, `0001_initial_schema`), `platform-backend` (`:8000`), `platform-frontend` (`:5173`)
+  - `target_a_net` network: `target-a-postgres` (`:5433`), `target-a-shop-api` (`:8001`), `target-a-failure-injector` (`:8090`)
 
 ## Known Issues & Non-Blocking Items
 

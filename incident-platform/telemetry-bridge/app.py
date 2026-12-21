@@ -1,0 +1,23 @@
+"""Fixed GET-only bridge; Target A destination is fail-closed at startup."""
+from __future__ import annotations
+import os
+from urllib.parse import urlsplit
+import httpx
+from fastapi import FastAPI, HTTPException, Query
+APPROVED_TARGET = "http://target-a-shop-api:8001/observability/telemetry"
+_TYPES={"metrics":"metric","logs":"log","traces":"trace","change-events":"change","heartbeats":"heartbeat","service-health":"service_health"}
+def target_url() -> str:
+    value=os.getenv("TARGET_OBSERVABILITY_URL",APPROVED_TARGET); p=urlsplit(value)
+    if (p.scheme,p.hostname,p.port,p.path,p.query,p.fragment,p.username,p.password)!=("http","target-a-shop-api",8001,"/observability/telemetry","","",None,None): raise RuntimeError("Unapproved Target A observability destination.")
+    return value
+TARGET=target_url(); app=FastAPI(title="Target A read-only telemetry bridge")
+@app.get("/health")
+def health(): return {"status":"ok","scope":"read_only_bridge"}
+@app.get("/v1/telemetry/{kind}")
+def telemetry(kind:str,limit:int=Query(100,ge=1,le=100)):
+    if kind not in _TYPES: raise HTTPException(404,"Unknown fixed telemetry endpoint.")
+    try:
+        response=httpx.get(TARGET,params={"event_type":_TYPES[kind],"limit":limit},timeout=3.0,follow_redirects=False); response.raise_for_status(); body=response.json()
+    except (httpx.HTTPError,ValueError): raise HTTPException(503,"Target observability source unavailable.") from None
+    if not isinstance(body,dict) or not isinstance(body.get("events"),list): raise HTTPException(502,"Malformed target observability response.")
+    return {"events":body["events"][:limit]}

@@ -301,6 +301,42 @@ Implemented inbound telemetry ingestion on top of the committed Phase 2 foundati
 
 ---
 
+## 2026-12-21 — Phase 3B: Target A Simulator, Telemetry Generation & Isolated Failure Injector
+
+Implemented Target A simulator stack on isolated network `target_a_net` (uncommitted):
+
+- **`simulators/database/init.sql`:** Creates `products` and `orders` tables with seed data in `target_a_shop`.
+- **`simulators/shop-api/`:** Independent FastAPI app (`app/config.py`, `app/db.py`, `app/telemetry.py`, `app/main.py`) with configurable SQLAlchemy pool (`pool_size=3, max_overflow=2, pool_timeout=0.5`), read-only shop routes (`/health`, `/api/products`, `/api/orders`, `/metrics`), and read-only observability routes (`/observability/telemetry`, `/observability/dependencies`) emitting all 6 contract-compatible telemetry types (`metric`, `log`, `trace`, `heartbeat`, `service_health`, `change`) with `is_simulated=True`.
+- **`failure-injector/`:** Operationally separate service (`controller.py`, `app.py`, `pyproject.toml`) opening/closing real `psycopg` connections against `target-a-postgres` (`max_connections=20`) via `/scenarios/db-exhaustion/start` and `/scenarios/db-exhaustion/stop`.
+- **Docker Compose & `.env.example`:** Added `target-a-postgres` (`:5433`), `target-a-shop-api` (`:8001`), and `target-a-failure-injector` (`:8090`) on `target_a_net`, completely isolated from `platform_internal`.
+- **Verification:**
+  - `simulators/shop-api/tests/test_shop_api.py` → **`5 passed, 0 failed, 0 skipped, 1 warning in 1.93s`** (validates health, DB connectivity, shop APIs, all 6 telemetry types against `parse_telemetry_event`, DB exhaustion + `503` + `ERROR` logs/traces + recovery, and zero control access from `platform-backend`).
+  - `backend` pytest suite → **`39 passed, 0 failed, 0 skipped, 1 warning in 7.13s`**.
+  - Live Docker cycle: `start` (`18` held connections) → `shop-api /health` `"degraded"` (`19/20` active) → `stop` → `shop-api /health` `"healthy"` (`1/20` active).
+  - `platform_internal.alembic_version` confirmed untouched at `0001_initial_schema`.
+
+---
+
 ## Next Gate
 
-Phase 3A is complete and verified (changes uncommitted in working tree). Waiting for explicit user approval before committing Phase 3A and starting **Phase 3B — Simulators, isolated failure injector, and read-only target adapters**.
+## 2026-12-21 - Phase 3D gap closure
+
+- Added strict fixed destination validation for bridge, collector ingestion, and Target A observability configuration; invalid scheme/host/port/path/query/userinfo fails closed.
+- Replaced post-buffer response sizing with bounded streamed reads. Added collector internal audit records/status and a process healthcheck.
+- Automated Compose-stack E2E passed: normal -> manual external exhaustion -> recovery; persisted incident log and health-transition change evidence was asserted. Container DNS isolation checks rejected both Target A PostgreSQL and failure-injector names from backend and collector.
+
+## 2026-12-21 - Phase 3C verification closure
+
+- Docker backend suite: **45 passed, 1 Starlette deprecation warning**. Target A simulator suite: **5 passed, 1 warning**.
+- `platform-frontend`: TypeScript check passed; Vitest **2 passed**; production build passed.
+- Live normal -> manually held 18 PostgreSQL connections/degraded health -> released connections/healthy recovery collection completed with collector failures `0`.
+- Network inspection confirmed backend and collector are platform-only; bridge is the sole dual-network service. Internal Alembic revision remains `0001_initial_schema`; bootstrap rerun resulted in one target and two services.
+
+## 2026-12-21 - Phase 3C integration implementation
+
+- Added a fixed-endpoint GET-only Target A telemetry bridge and a platform-network collector.
+- Added six adapters with strict capability/path allowlisting, timeout, response-size bound, and Pydantic output validation.
+- Added collector unit tests for six routes, malformed/unavailable/oversized responses, and bounded duplicate-safe submission.
+- Runtime verification is pending: this shell has no Docker executable and its Python interpreter lacks the backend dependencies.
+
+Phase 3B is complete and verified (changes uncommitted in working tree). Waiting for explicit user approval before committing Phase 3B and starting **Phase 3C — Read-only target adapters, fail-closed safety guard, and Target B simulator**.

@@ -10,9 +10,9 @@
 
 | Layer | Responsibility | Phase | Current State (Phase 2.1 in working tree) |
 | :--- | :--- | :--- | :--- |
-| 1. Target systems | Disposable simulators: Target A (shop API + PostgreSQL, first priority) and Target B (website + API, secondary). Separate failure injector outside platform control. | Phase 3 | Placeholder dirs only (`.gitkeep`) |
-| 2. Read-only adapters & safety guard | Named read-only operations (`read_metrics`, `read_logs`, `read_traces`, `read_change_events`, `read_heartbeats`, `read_service_health`), strict allowlist, timeouts, bounded sizes, fail-closed audit logging. No write/exec/SQL/shell methods. | Phase 3 | Empty `app/adapters/`, `app/audit/` (`audit_events` DB table ready) |
-| 3. Universal telemetry model | Pydantic v2 contracts (`metric`, `log`, `trace`, `heartbeat`, `service_health`, `change`) with provenance, UTC timezone-aware timestamps, finite numeric metrics, secret-key rejection. | Phase 2 | **Implemented** (`app/models/telemetry.py`, uncommitted) |
+| 1. Target systems | Disposable simulators: Target A (shop API + PostgreSQL, first priority) and Target B (website + API, secondary). Separate failure injector outside platform control. | Phase 3B | **Target A + isolated injector implemented** (`simulators/shop-api`, `simulators/database`, `failure-injector`); Target B pending |
+| 2. Read-only adapters & safety guard | Named read-only operations (`read_metrics`, `read_logs`, `read_traces`, `read_change_events`, `read_heartbeats`, `read_service_health`), strict allowlist, timeouts, bounded sizes, fail-closed audit logging. No write/exec/SQL/shell methods. | Phase 3C | Empty `app/adapters/`, `app/audit/` (`audit_events` DB table ready) |
+| 3. Universal telemetry model | Pydantic v2 contracts (`metric`, `log`, `trace`, `heartbeat`, `service_health`, `change`) with provenance, UTC timezone-aware timestamps, finite numeric metrics, secret-key rejection. | Phase 2 | **Implemented** (`app/models/telemetry.py`) |
 | 4. Anomaly detection | Rolling median/MAD per `(target, service, metric)` baseline, min sample count, separate missing-signal detection, what-changed detection. | Phase 4 | Empty `app/detection/` |
 | 5. Dependency discovery | NetworkX directed graph built primarily from OpenTelemetry trace spans with explicit simulator-config fallback and edge provenance. | Phase 4 | Empty `app/graph/` (`dependency_edges` DB table ready) |
 | 6. Investigation workflow | LangGraph deterministic workflow: Investigator → Correlator → Candidate Generator → What-If Verifier → Challenger. | Phase 5 | Empty `app/investigation/` |
@@ -25,16 +25,20 @@
 
 ```mermaid
 flowchart LR
-    User["Developer Browser / curl"] -->|"http://localhost:5173"| FE["platform-frontend\n(Vite 6.4.6 + React 19 + Tailwind 4)"]
-    User -->|"http://localhost:8000"| BE["platform-backend\n(FastAPI 0.168.3 + SQLAlchemy 2.0.59 + Alembic 1.20.1)\nImage current: 0002_integrity_hardening (head)"]
-    FE -->|"/api proxy -> http://backend:8000"| BE
-    PG["platform-postgres\n(postgres:16-alpine, :5432)\nDB: platform_internal (owner: platform_dev)\nCurrent schema: 0001_initial_schema"]
-    BE -->|"SELECT 1 probe via psycopg3"| PG
+    subgraph PlatformNet["platform_internal network"]
+        FE["platform-frontend (:5173)"] --> BE["platform-backend (:8000)"]
+        BE --> PG["platform-postgres (:5432)\nDB: platform_internal (0001)"]
+    end
+    subgraph TargetANet["target_a_net network (isolated)"]
+        SHOP["target-a-shop-api (:8001)"] --> TPG["target-a-postgres (:5433)\nDB: target_a_shop (max_connections=20)"]
+        INJ["target-a-failure-injector (:8090)"] --> TPG
+    end
 ```
 
+- **Network & credential isolation:** `platform-backend` is attached ONLY to `platform_internal` and has zero credentials, routes, or network access to `target-a-failure-injector` or `target-a-postgres`.
 - **Host repository migration head:** `0002_integrity_hardening` (revises `0001_initial_schema`).
 - **Live `platform_internal` database:** remains at `0001_initial_schema` (`0002` has **not** been applied).
-- **Running `platform-backend` container:** rebuilt with Phase 2.1 (`alembic heads` → `0002_integrity_hardening (head)`, `alembic current` → `0001_initial_schema`).
+- **Running `platform-backend` container:** rebuilt with Phase 3A (`alembic heads` → `0002_integrity_hardening (head)`, `alembic current` → `0001_initial_schema`).
 
 ## Internal Database Schema (10 Tables — Head: `0002_integrity_hardening`)
 
@@ -106,3 +110,9 @@ erDiagram
 - `POST /api/v1/telemetry/events` (`app/api/telemetry.py`) — Inbound-only telemetry ingestion accepting a single `TelemetryEvent` or bounded batch `{"events": [...]}` (1–100 events, max 1 MiB). Validates Pydantic contracts, enforces `target_id` / `service_id` ownership, deduplicates idempotent `event_id` replays per target, persists atomically via `TelemetryEventRepository`, records an internal `AuditEvent` (`scope="platform_internal"`, `category="internal_db_write"`), and fails safely with `503` without leaking credentials if the internal DB is unavailable.
 
 No target-mutation, command, execution, incident, collection, or analysis routes are exposed.
+
+## Phase 3C collection bridge
+
+Phase 3D hardening fixes the only permitted bridge destination to Target A's Shop API observability endpoint and fixes collector ingestion to the Phase 3A endpoint. Destination configuration outside these exact host/port/path combinations fails at startup.
+
+`target-a-telemetry-bridge` is a deliberately narrow dual-homed proxy: on `target_a_net` it can GET only the Shop API observability feed; on `platform_internal` it publishes six fixed GET resources. `platform-backend` and `platform-telemetry-collector` attach only to `platform_internal`. The collector has no database session and submits validated, bounded batches solely to the existing inbound ingestion API.

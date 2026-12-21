@@ -2,8 +2,8 @@
 
 Read-only, system-agnostic incident root cause analysis platform built for the FedEx x IITM SMART Center Hackathon.
 
-> **Current Phase:** Phase 3A — Telemetry Ingestion API (**implemented and verified**; uncommitted in working tree; Phase 3B simulators & read-only adapters not yet started).
-> `POST /api/v1/telemetry/events` accepts a single validated telemetry event or a bounded batch (1–100 events, max 1 MiB) and persists it atomically into the platform's internal PostgreSQL database. `platform_internal` remains at `0001_initial_schema` (migration `0002` intentionally not applied). No simulators, read-only target adapters, failure injector, anomaly detection, investigation agents, or frontend dashboard features are implemented yet.
+> **Current Phase:** Phase 3B — Target A Simulator & Telemetry Generation (**implemented and verified**; uncommitted in working tree; Phase 3C read-only adapters & Target B not yet started).
+> Target A (`target-a-shop-api` on `:8001` backed by `target-a-postgres` on `:5433`) generates contract-compatible simulated telemetry (`metric`, `log`, `trace`, `heartbeat`, `service_health`, `change`) and supports PostgreSQL connection-exhaustion injection via the operationally separate `target-a-failure-injector` (`:8090`) on isolated `target_a_net`. `platform_internal` remains at `0001_initial_schema`.
 
 ## Architectural Principles
 
@@ -95,6 +95,9 @@ Endpoints when running:
 - Backend health API: `http://localhost:8000/api/v1/health`
 - Proxied health API via frontend: `http://localhost:5173/api/v1/health`
 - Internal PostgreSQL container: `localhost:5432`, database `platform_internal`, owner/role `platform_dev` (note: there is no database named `platform_dev`).
+- Target A Shop API (simulated, isolated `target_a_net`): `http://localhost:8001/health`, `/api/products`, `/api/orders`, `/metrics`, `/observability/telemetry`, `/observability/dependencies`
+- Target A PostgreSQL (simulated, disposable): `localhost:5433`, database `target_a_shop`, user `shop_user`
+- Target A Failure Injector (simulator-only, isolated `target_a_net`): `http://localhost:8090/health`, `POST /scenarios/db-exhaustion/start`, `POST /scenarios/db-exhaustion/stop`
 
 ## Database Migrations (Alembic)
 
@@ -170,6 +173,14 @@ Possible `database_status` values: `"connected"`, `"not_configured"`, `"unavaila
 Accepts either a single `TelemetryEvent` JSON object or a bounded batch `{"events": [...]}` (`1` to `100` events, max `1 MiB` payload). Validates all events via the Phase 2 Pydantic v2 contracts, verifies `target_id` and `service_id` ownership in PostgreSQL, deduplicates idempotent `event_id` replays for the same target (`200 OK`), rejects cross-target `event_id` conflicts (`422`), persists atomically in one transaction, and records an internal `internal_db_write` audit event. Returns `201 Created` when new events are persisted.
 
 ## Documentation Index
+
+## Phase 3C collection path
+
+Phase 3D verification adds fail-closed fixed destinations, streamed bounded reads, internal collection audit events, and an automated Compose-stack normal -> exhaustion -> recovery test. The failure injector remains operator-only and is not reachable from the backend or collector networks.
+
+`telemetry-collector` polls six fixed read-only bridge capabilities and sends bounded batches only to `POST /api/v1/telemetry/events`. `target-a-telemetry-bridge` is the sole dual-network component: it exposes only six GET endpoints on `platform_internal` and reads only Target A's fixed observability feed on `target_a_net`. The backend and collector never join `target_a_net`; neither has Target A database or failure-injector access. Start/stop exhaustion manually through the simulator-only injector, then generate shop traffic and allow one polling interval for normal, incident, and recovery evidence.
+
+`demo-bootstrap` idempotently registers the three fixed simulated metadata UUIDs (Target A, Shop API, Shop DB) in the **internal** platform database. It neither connects to nor changes Target A.
 
 - [`PROJECT_STATUS.md`](PROJECT_STATUS.md) — Current phase status, implemented vs. planned matrix, test results, known gaps.
 - [`DEVELOPMENT_LOG.md`](DEVELOPMENT_LOG.md) — Chronological log of environment checks, commands, and results.
