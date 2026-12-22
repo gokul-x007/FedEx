@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from app.api import incidents_router, telemetry_router
 from app.api.investigations import router as investigations_router
+from app.api.reports import router as reports_router
 from app.core.config import Settings, get_settings
 from app.db.session import (
     DatabaseConnectionError,
@@ -118,6 +119,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(telemetry_router)
     app.include_router(incidents_router)
     app.include_router(investigations_router)
+    app.include_router(reports_router)
 
     return app
 

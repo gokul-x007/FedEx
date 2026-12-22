@@ -1,5 +1,11 @@
 # Handover Guide
 
+## Phase 4C handover — 2026-12-22
+
+Phase 4C source adds snapshot-bound reports, deterministic recommendations and record-only human approval. Report and recommendation routes and sample request bodies are in README. Report generation validates evidence ownership and makes no LLM calls. Approval uses the existing `approval_decisions` table and never executes target operations; reviewer identity is self-declared. The existing schema is unchanged. Report versions preserve snapshot history; new recommendations do not inherit prior approval.
+
+Complete backend verification: **104 passed, 2 skipped, 1 warning in 48.33s**. The existing eight containers were healthy and network isolation was intact, but Phase 4C source was not deployed to those containers in this task. User-reported earlier provider verification included Gemini/Groq live adapters and Gemini end-to-end, with one provider attempt and inconclusive output; these cloud checks were not rerun. Groq end-to-end and live budget exhaustion remain unverified. Refer to DEVELOPMENT_LOG for the reported values and README for safe example provider configuration.
+
 ## Phase 4B completion handover — 2026-12-22
 
 The final deployed source supports optional `LLM_PROVIDER=none|groq|gemini`. Set the chosen provider's `{GROQ,GEMINI}_API_KEY` and `{GROQ,GEMINI}_MODEL`; optional per-provider `TIMEOUT_SECONDS` and `MAX_TOKENS` variables bound calls. `LLM_DAILY_REQUEST_BUDGET` and `LLM_DAILY_TOKEN_BUDGET` set persistent audit-backed UTC-day reservation budgets, defaulting to 10 and 40,000. Each call reserves 4,096 plus its output cap; this is not a billing guarantee. Raw telemetry is not sent, evidence IDs and candidate categories are validated, and provider prose is discarded. Deterministic fallback is active because neither provider is configured. Live provider verification remains pending.

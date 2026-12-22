@@ -1,5 +1,25 @@
 # the platform
 
+## Phase 4C reports and human review
+
+Generate a report from the latest completed investigation with `POST /api/v1/incidents/{incident_id}/reports`. Retrieve the latest report with `GET /api/v1/incidents/{incident_id}/reports/latest`, history with `GET /api/v1/incidents/{incident_id}/reports`, and an individual report with `GET /api/v1/incidents/{incident_id}/reports/{report_id}`. Recommendations are available at `GET /api/v1/incidents/{incident_id}/reports/{report_id}/recommendations`.
+
+Record a review with `POST /api/v1/incidents/{incident_id}/reports/{report_id}/recommendations/{recommendation_id}/decisions` and JSON such as `{"decision":"approved","reviewer":"operator","reason":"reviewed"}`. The reviewer identifier is self-declared and is not authenticated. Approval is a record only; no action is executed. A recommendation starts at `pending_review`; an identical decision can be retried and a conflicting decision returns 409. New report snapshots have separate approvals.
+
+Recommendations are deterministic and use the selected investigation hypothesis and its validated supporting evidence. Inconclusive results recommend further verification; closed incidents are marked retrospective. Reports retain the investigation snapshot identity, evidence-backed timeline, hypotheses, confidence components, causal chain, recovery observations and limitations. Scores are uncalibrated heuristics, not statistical probabilities. Report generation makes no provider calls and no target writes. Existing database models are reused without a migration.
+
+Verification on 2026-12-22: focused Phase 4C suite **8 passed** in **3.23s**; the complete backend suite passed **104**, failed **0**, skipped **2** in **48.33s**, with one existing Starlette/httpx warning. The opt-in simulator tests were skipped. Eight existing containers were healthy and backend/collector remained on the platform network only. The new Phase 4C endpoints have not been deployed to the running containers by this task.
+
+To rerun the local tests without using provider quota, from `incident-platform/backend` in PowerShell:
+
+```powershell
+$env:LLM_PROVIDER = 'none'
+.\.venv\Scripts\python.exe -m pytest tests\test_reports.py -q
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+The user reported prior live verification of Gemini and Groq adapters and a Gemini end-to-end investigation, with an inconclusive outcome retained, capacity confidence 0.55, availability confidence 0.20, one snapshot and one provider attempt reserving 5,120 of 40,000 units. Normal and explicit-refresh snapshot reuse reportedly passed. Those cloud checks were not repeated in this task. Groq live end-to-end and live budget exhaustion remain unverified. `.env.example` lists the provided model identifiers and limits with `LLM_PROVIDER=none` by default.
+
 ## Phase 4B final verification — 2026-12-22
 
 The optional provider can be selected with `LLM_PROVIDER=none`, `groq`, or `gemini`. For Gemini set `GEMINI_API_KEY` and `GEMINI_MODEL`; optional `GEMINI_TIMEOUT_SECONDS` defaults to 5 (maximum 15) and `GEMINI_MAX_TOKENS` defaults to 512 (64–1024). Groq uses the corresponding `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_TIMEOUT_SECONDS`, and `GROQ_MAX_TOKENS`. Model availability and credentials are operator choices. Do not commit credentials.
@@ -24,7 +44,7 @@ Verification: focused investigation/provider/collection tests **26 passed in 5.3
 
 > Verification after this update: focused investigation suite **6 passed, 1 warning in 5.87s**; full backend **75 passed, 2 skipped, 1 warning in 47.39s**. Skipped tests require the opt-in live simulator harness. The warning is the existing Starlette/httpx deprecation.
 
-## Phase 4B investigation
+## Phase 4B investigation (historical baseline)
 
 `POST /api/v1/incidents/{incident_id}/investigation` creates a bounded deterministic investigation snapshot. `GET` at the same path retrieves it. Repeat POSTs return the existing snapshot. The workflow reads internal persisted telemetry and dependencies, records stages and evidence, and preserves the incident lifecycle. Telemetry is treated as data, not instructions. No provider is required; the provider protocol is an interface for future implementations and currently has no configured provider implementation.
 

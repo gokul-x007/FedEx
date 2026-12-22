@@ -235,7 +235,7 @@ def investigate(session: Session, incident_id: UUID, *, refresh: bool = False) -
               "contradictory_evidence_ids": sorted({item for hypothesis in hypotheses for item in hypothesis["contradictory_evidence_ids"]}),
               "provider_status": "validated_advisory" if provider_output else "deterministic_fallback", "provider_reason": provider_reason,
               "provider_output": provider_output,
-              "limitations": ["Temporal association alone does not establish causation.", "Confidence is an uncalibrated MVP heuristic.", "Results are a bounded snapshot; no target operations were performed.", "Dependency links are unavailable." if not edges else "Only persisted adjacent dependencies were considered.", "LLM provider unavailable or unconfigured; deterministic evaluation used."],
+              "limitations": ["Temporal association alone does not establish causation.", "Confidence is an uncalibrated MVP heuristic.", "Results are a bounded snapshot; no target operations were performed.", "Dependency links are unavailable." if not edges else "Only persisted adjacent dependencies were considered."] + (["LLM provider unavailable or unconfigured; deterministic evaluation used."] if not provider_output else []),
               "stages": list(STAGES), "window_start": start.isoformat(), "window_end": end.isoformat()}
     for stage in STAGES[2:]:
         audit.record(scope="platform_internal", category="internal_db_write", operation="phase4b_stage", allowed=True,

@@ -1,5 +1,12 @@
 # Development Log
 
+## 2026-12-22 — Phase 4C reports and record-only approval
+
+- Added deterministic, evidence-validated, versioned reports using existing Report fields and repositories. Recommendation IDs are stable within a snapshot, decisions are bound to report and recommendation, repeated generation and identical decisions are idempotent, and conflicting decisions are rejected. An incident-scoped PostgreSQL advisory lock serializes competing operations. No target execution or new provider call was added.
+- Fixed the Phase 4B provider limitation so it appears only for deterministic fallback. Updated `.env.example` with the provided Gemini and Groq models, 15-second timeout, 1,024 output token cap, 10 request daily budget and 40,000 reserved-token budget. The safe example provider remains `none`.
+- Focused Phase 4C run including the concurrency regression: **8 passed, 1 warning in 3.23s**. Complete backend after all code changes: **104 passed, 2 skipped, 1 warning in 48.33s**. The skipped tests are opt-in simulator tests. Eight existing containers were healthy; backend and collector remained platform-only and bridge dual-homed. Running containers were not rebuilt in this task.
+- User-provided prior results: Gemini live adapter, Groq live adapter and Gemini end-to-end investigation passed; inconclusive remained inconclusive; capacity and availability confidence were 0.55 and 0.20; normal and explicit-refresh snapshot reuse passed; one history snapshot, one provider attempt, 5,120 reserved units and 34,880 remaining. These cloud checks were not independently repeated. Groq live end-to-end and live budget exhaustion were not verified.
+
 ## 2026-12-22 — Phase 4B completion and recovery verification
 
 - Confirmed overnight runtime state. Health incident `59c1df2f-a2dc-4c0e-bc93-fb311086e0e1` and metric incident `054a3540-8f55-4ace-8141-1565eef5f692` are closed. The metric closed at `2026-12-21T13:29:03.495918Z` after fresh normal samples. Their pre-investigation detection evidence was retained.

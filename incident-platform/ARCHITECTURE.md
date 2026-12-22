@@ -1,5 +1,13 @@
 # Architecture
 
+## Phase 4C implementation — 2026-12-22
+
+Report generation validates the latest persisted Phase 4B snapshot's incident, hypothesis, evidence, stance and telemetry ownership. An incident-scoped PostgreSQL advisory transaction lock serializes generation and decisions. The existing `reports` table stores a versioned structured snapshot in `blast_radius.phase4c`, together with standard diagnosis, evidence, confidence and timeline fields. Snapshot IDs bind reports to investigations; a repeated request for the same snapshot reuses the report. Existing `approval_decisions.package_version` stores the deterministic recommendation UUID, with `report_id` and `incident_id` enforcing the review scope. An identical decision is idempotent and a conflicting decision is rejected. Audit entries record internal report and decision writes.
+
+The remediation engine is deterministic, uses validated investigation evidence and generates human-reviewed guidance only. It neither invokes an LLM nor executes remediation. Approval records a self-declared, unauthenticated reviewer and never triggers execution. Closed incidents receive retrospective guidance; inconclusive incidents receive evidence collection and escalation guidance. Report history is retained and later snapshots do not inherit approval.
+
+Phase 4C routes are documented in README. Complete backend verification: **104 passed, 2 skipped, 1 warning in 48.33s**; skips are opt-in simulator tests. Eight running containers were healthy with platform-only backend and collector networking. The currently running containers were not rebuilt with Phase 4C in this task. No database migration was added. The user reported earlier Gemini/Groq adapter and Gemini end-to-end checks; those cloud checks were not repeated here.
+
 ## Phase 4B completion verification — 2026-12-22
 
 The deterministic evaluator preserves its 0.70 selection threshold. Its capacity corroboration requires either a capacity-specific log and capacity metric or three consecutive saturated measurements plus a recent directed dependency, dependent-service acquisition error, failed trace and degraded health. Repeated observations do not add scoring weight. Contradictory healthy observations reduce the score. Confidence is an uncalibrated MVP heuristic and causal steps distinguish observation from inference. The nearest in-window dependency observation is selected, and cross-service corroboration requires it within five minutes of the log. Post-incident healthy observations are reported separately, without claiming they establish causation.
