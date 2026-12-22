@@ -1,5 +1,31 @@
 # the platform
 
+## Phase 5C reporting and human review frontend
+
+Incident detail loads existing report history with `GET /api/v1/incidents/{id}/reports` and the latest investigation with GET. An explicit Generate report action calls `POST .../reports`, using the latest persisted investigation rather than the snapshot selected in the investigation viewer; unchanged snapshots reuse reports. Report history exposes version, creation time, snapshot association and the report's own review state. Report detail is reloaded through `GET .../reports/{report_id}` after a decision or conflict; recommendation data is included in the report response. The existing recommendations GET endpoint also remains available.
+
+The executive report presents diagnosis, uncalibrated confidence, hypotheses, supporting and contradictory evidence identifiers, timeline metadata, dependencies, observed/inferred causal steps, recovery, limitations and provider status. Recommendations show risks, impact, prerequisites, and generic operator-assessed validation and rollback plans. Review requires a reviewer name, optional reason and explicit confirmation before `POST .../reports/{report_id}/recommendations/{recommendation_id}/decisions`. A 409 triggers a report reload. Decisions are immutable; reviewer identities are self-declared and unverified. Approval is record-only: it neither executes remediation nor grants operational authorization.
+
+Verification: TypeScript passed, **18 frontend tests passed**, and production build passed. Read-only live GET checks confirmed both version 1 fixtures: diagnosed 0.70 with approved capacity review, and inconclusive 0.00 with rejected evidence collection. Both have unverified reviewer identity and report remediation as not executed. No live report-generation, decision or investigation POST was performed; browser automation was unavailable. The Phase 5C source was not deployed in this session. No dependencies or backend changes were added.
+
+## Phase 5B investigation workspace
+
+Incident detail loads the latest investigation and up to 50 history snapshots with `GET /api/v1/incidents/{id}/investigation` and `GET /api/v1/incidents/{id}/investigation/history`. It displays the recorded workflow stages, deterministic diagnosis and uncalibrated scores, hypothesis components and evidence IDs, filterable telemetry metadata, causal relationships, dependency and recovery observations, limitations, and provider status. Evidence IDs cannot be mapped directly to telemetry IDs from the current response. Historical limitation text is shown as recorded even when it conflicts with a snapshot's provider status.
+
+The Start or Refresh investigation button explicitly sends `POST /api/v1/incidents/{id}/investigation` or `POST .../investigation?refresh=true`; refresh may reuse an unchanged snapshot. The synchronous request may use a configured LLM provider within backend limits. Opening an incident never starts it, and duplicate submissions are blocked. No browser-to-provider calls, target writes, automatic reports or remediation are introduced. The incident register has a Clear filters control. Reporting and approval are described in the Phase 5C section above.
+
+Phase 5B verification: TypeScript check passed, **10 frontend tests passed**, and the production build passed. Live GETs confirmed the closed diagnosed snapshot `5d5a977b-dcf9-4b97-81ed-1a63f3d366f2` (0.70, deterministic fallback) and closed inconclusive snapshot `2fa86ef1-8e89-4ae6-b0ef-71fba26782c9` (selected confidence 0.00, leading hypothesis 0.55, validated advisory). No live investigation POST or provider request was made. Browser automation was unavailable, so desktop/mobile rendering was not independently checked in this phase.
+
+## Phase 5A monitoring frontend
+
+The light-theme React workspace provides a platform health overview, a recent incident dashboard, and a searchable, filterable incident register with detail views. It polls `GET /api/v1/health` and `GET /api/v1/incidents?limit=500` every 30 seconds without overlapping requests; opening an incident calls `GET /api/v1/incidents/{id}`. Requests are canceled on unmount. The Vite `/api` proxy targets `VITE_PROXY_TARGET` (default `http://127.0.0.1:8000`; Compose uses `http://backend:8000`). `VITE_API_BASE_URL` optionally selects a browser-accessible backend. No detection, investigation, report, provider, or target-write requests are made by the dashboard.
+
+Counts describe only the latest 500 returned incident records, not lifetime totals. There is no current general GET API for target/service health or telemetry listings; the UI labels those unavailable instead of inventing values. Service names are not returned by the incident API, so available service IDs are displayed. Investigation snapshots include bounded telemetry metadata; reporting and approval interfaces are reserved for later phases.
+
+Verification: `npx.cmd tsc --noEmit`, `npm.cmd test` (4 passed), and `npm.cmd run build` passed. The local Vite proxy returned live health, six incidents and matching incident detail from the backend. Browser desktop/mobile visual inspection was unavailable; responsive styles are implemented but not visually verified. No new dependencies were added.
+
+From `incident-platform/frontend`, run `npm.cmd install` if dependencies are missing, then `npm.cmd run dev`; open `http://localhost:5173`. With Docker Compose installed, from `incident-platform` run `docker compose up -d --build frontend` and open the configured frontend port (default 5173). These commands do not initiate incident detection or investigation.
+
 ## Phase 4C reports and human review
 
 Generate a report from the latest completed investigation with `POST /api/v1/incidents/{incident_id}/reports`. Retrieve the latest report with `GET /api/v1/incidents/{incident_id}/reports/latest`, history with `GET /api/v1/incidents/{incident_id}/reports`, and an individual report with `GET /api/v1/incidents/{incident_id}/reports/{report_id}`. Recommendations are available at `GET /api/v1/incidents/{incident_id}/reports/{report_id}/recommendations`.

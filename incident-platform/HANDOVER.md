@@ -1,5 +1,17 @@
 # Handover Guide
 
+## Phase 5C reporting and human review handover
+
+The report section in incident detail reads report history, supports explicit generation from the latest investigation, and shows report-specific recommendations and reviews. Review uses a self-declared reviewer, optional reason and confirmation; a conflicting decision reloads persisted state. Review is immutable and record-only, with no target execution or operational authorization. Generic validation/rollback plans require operator assessment. Type check, build and 18 tests passed; both existing report fixtures were verified by GET only. The new frontend source was not deployed or visually checked in this session. Rebuild the frontend, inspect desktop and mobile, then complete the final hackathon demo and submission checks.
+
+## Phase 5B investigation handover
+
+Incident detail retrieves current and historical snapshots via GET and provides explicit start/refresh actions. The UI shows recorded stages, hypothesis scores and evidence references, telemetry, dependencies, causal chain, recovery and provider status; scores are uncalibrated heuristics. The API does not provide an evidence-ID-to-telemetry-ID mapping. Old limitation messages are retained as historical text. Explicit POSTs may use the configured provider; normal page loading does not. Type check and build passed, 10 frontend tests passed, and the two requested live snapshots were confirmed through GET only. Browser desktop/mobile inspection is still needed. Phase 5C reporting/approval UI remains outstanding.
+
+## Phase 5A handover
+
+The frontend now monitors real health and the latest 500 incidents using GET-only API requests through the Vite proxy. The incident register supports search, severity/status filters, sorting and detail navigation. The existing API does not expose target/service health or telemetry lists; service identifiers are shown where available. Polling is every 30 seconds, avoids overlap and does not start detection, investigation, reports or provider calls. Start and verification commands are in README. Type checking and production build passed; 4 frontend tests passed; live proxy integration returned six incidents. Desktop/mobile browser rendering remains unverified because the browser automation host was unavailable. Phase 5B investigation and Phase 5C reporting/approval UI are not implemented.
+
 ## Phase 4C handover — 2026-12-22
 
 Phase 4C source adds snapshot-bound reports, deterministic recommendations and record-only human approval. Report and recommendation routes and sample request bodies are in README. Report generation validates evidence ownership and makes no LLM calls. Approval uses the existing `approval_decisions` table and never executes target operations; reviewer identity is self-declared. The existing schema is unchanged. Report versions preserve snapshot history; new recommendations do not inherit prior approval.

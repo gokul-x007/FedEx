@@ -1,5 +1,20 @@
 # Development Log
 
+## Phase 5C reporting and review frontend
+
+- Added report retrieval and explicit generation, version/snapshot selection, report evidence and recommendation packages, and confirmed approval/rejection with duplicate prevention and 409 state reload. New investigation completion refreshes report prerequisites. Reviewer identity is unverified; no operation executes remediation. No new dependencies, backend changes or migrations.
+- `npx.cmd tsc --noEmit` passed, `npm.cmd test` passed 18 tests, and `npm.cmd run build` passed. Live GET-only detail and recommendation checks returned version 1 diagnosed/0.70/approved and inconclusive/0.00/rejected fixtures; both showed identity unverified and remediation not executed. No live mutation or provider calls. Browser automation unavailable; no frontend deployment performed here.
+
+## Phase 5B investigation workspace
+
+- Added investigation snapshot retrieval, user-initiated start/refresh, history selection, stage visualization, deterministic diagnosis, ranked hypotheses, evidence IDs, telemetry filtering, causal and dependency observations, recovery, and provider transparency. Added Clear filters to the incident register. No new dependencies, backend changes, database migrations or target operations.
+- `npx.cmd tsc --noEmit` and `npm.cmd run build` passed; `npm.cmd test` passed 10 tests. Read-only live GET verification returned the diagnosed 0.70 fallback snapshot with 3 history entries and the inconclusive 0.00/leading 0.55 validated-advisory snapshot with 1 history entry. Each contained 404 timeline entries. No live POST or LLM call was performed. Browser automation host was unavailable.
+
+## Phase 5A frontend monitoring
+
+- Replaced the Phase 1 placeholder with a light monitoring shell, real API health and incident summaries, search/filter/sort, detail navigation, responsive styles and accessible loading/error/empty states. Polling uses GET-only requests and abort/timer cleanup. No new libraries, backend changes, migrations or target operations.
+- `npx.cmd tsc --noEmit` passed; `npm.cmd test` passed 4 tests; `npm.cmd run build` passed. Vite proxy verified platform health `ok`, database `connected`, 6 incidents and matching incident detail. Browser automation was unavailable, so visual viewport verification remains outstanding. Docker CLI was unavailable in this shell; no container changes were made.
+
 ## 2026-12-22 — Phase 4C reports and record-only approval
 
 - Added deterministic, evidence-validated, versioned reports using existing Report fields and repositories. Recommendation IDs are stable within a snapshot, decisions are bound to report and recommendation, repeated generation and identical decisions are idempotent, and conflicting decisions are rejected. An incident-scoped PostgreSQL advisory lock serializes competing operations. No target execution or new provider call was added.

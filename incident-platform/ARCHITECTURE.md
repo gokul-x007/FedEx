@@ -1,5 +1,17 @@
 # Architecture
 
+## Phase 5C report and review frontend
+
+The report workspace reads incident-scoped report history and the latest investigation; it uses full report snapshots to select versions and their own review records. Explicit generation uses the backend's latest persisted investigation and idempotency semantics. Each recommendation has a bounded form, confirmation step, in-flight guard and abort cleanup. Decisions call the existing internal record-only endpoint; a 409 reloads that report's persisted state. The UI does not execute remediation, access a target or provider, or infer evidence mappings. Generic plans require operator assessment and reviewer identities are unverified. Type check, build and 18 frontend tests passed; live verification used GET only. No Phase 5C browser inspection or deployment occurred in this session.
+
+## Phase 5B investigation workspace
+
+The incident detail mounts a separate investigation component and extends the typed API client with latest and history GETs and explicit start/refresh POSTs. Requests use abort signals; a synchronous submission guard prevents duplicate actions. History returns full snapshots (up to 50); selection is local and uses no invented historical endpoint. Snapshot evidence IDs and timeline telemetry IDs are separately presented because their mapping is absent from the API. Provider output remains advisory; heuristic scores and diagnosis are backend-controlled. No target, provider, report or remediation access is added. Type check, build and 10 frontend tests passed; browser viewport inspection was unavailable.
+
+## Phase 5A frontend
+
+React and TypeScript use a centralized GET-only API client, hash-based navigation, reusable incident/status components, and a single non-overlapping 30-second monitoring poll with abort and timer cleanup. Individual incident details are fetched on navigation. Vite proxies `/api` to the backend for local or Compose development; the frontend does not access target networks, providers or the internal database directly. The incident list is bounded to 500, and target/service health and telemetry listing are not exposed by existing read APIs. The light responsive interface uses the existing React/Vite stack without new dependencies. Automated checks passed (4 frontend tests, type check, production build); proxy integration succeeded against the running backend. Browser viewport verification was unavailable.
+
 ## Phase 4C implementation — 2026-12-22
 
 Report generation validates the latest persisted Phase 4B snapshot's incident, hypothesis, evidence, stance and telemetry ownership. An incident-scoped PostgreSQL advisory transaction lock serializes generation and decisions. The existing `reports` table stores a versioned structured snapshot in `blast_radius.phase4c`, together with standard diagnosis, evidence, confidence and timeline fields. Snapshot IDs bind reports to investigations; a repeated request for the same snapshot reuses the report. Existing `approval_decisions.package_version` stores the deterministic recommendation UUID, with `report_id` and `incident_id` enforcing the review scope. An identical decision is idempotent and a conflicting decision is rejected. Audit entries record internal report and decision writes.
