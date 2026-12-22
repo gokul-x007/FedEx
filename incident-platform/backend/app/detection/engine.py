@@ -12,6 +12,7 @@ from sqlalchemy import MetaData, Table, and_, func, select, text
 from sqlalchemy.orm import Session
 
 from app.db.models import Incident, TelemetryEventRecord
+from app.models.metric_normalization import connection_capacity
 
 
 MIN_METRIC_SAMPLES = 3
@@ -80,10 +81,9 @@ def _health_status(event: TelemetryEventRecord) -> str | None:
 
 def _metric_threshold(event: TelemetryEventRecord, *, critical: bool = False) -> float | None:
     """Return an explicit supported threshold; unknown metrics are ignored."""
-    if event.name == "pg_connections_active":
-        pool_max = event.payload.get("pool_max")
-        if isinstance(pool_max, (int, float)) and not isinstance(pool_max, bool) and pool_max > 0:
-            return float(pool_max) * (CONNECTION_CRITICAL if critical else CONNECTION_HIGH)
+    capacity = connection_capacity(event.name, event.numeric_value, event.unit, event.payload)
+    if capacity is not None:
+        return capacity.limit * (CONNECTION_CRITICAL if critical else CONNECTION_HIGH)
     if event.name in {"error_rate", "error_rate_ratio"}:
         return ERROR_RATE_CRITICAL if critical else ERROR_RATE_HIGH
     return None

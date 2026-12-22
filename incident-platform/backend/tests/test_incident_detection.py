@@ -176,6 +176,23 @@ def test_sustained_metric_and_invalid_requests(client: tuple[TestClient, session
     assert api.get("/api/v1/incidents", params={"severity": "unsafe"}).status_code == 422
 
 
+def test_target_a_database_capacity_contract_creates_critical_incident(client):
+    api, factory = client
+    target, service = _seed(factory)
+    now = datetime(2026, 12, 21, tzinfo=UTC)
+    events = [_event(target, service, "metric", now + timedelta(minutes=i), name="pg_active_connections",
+                     value=19, unit="connections", payload={"max_connections": 20}) for i in range(3)]
+    _store(factory, *events)
+    result = api.post("/api/v1/incidents/detect", json={"target_id": str(target)})
+    assert result.status_code == 200 and len(result.json()["created_incident_ids"]) == 1
+    incident = api.get(f"/api/v1/incidents/{result.json()['created_incident_ids'][0]}").json()
+    assert incident["category"] == "sustained_metric_threshold" and incident["severity"] == "critical"
+    with factory() as session:
+        stored = TelemetryEventRepository(session).get_by_event_id(events[0].event_id)
+        assert stored.name == "pg_active_connections" and stored.numeric_value == 19
+        assert stored.unit == "connections" and stored.payload == {"max_connections": 20}
+
+
 def _detect(api: TestClient, target: UUID) -> dict:
     response = api.post("/api/v1/incidents/detect", json={"target_id": str(target)})
     assert response.status_code == 200

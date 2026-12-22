@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.api import incidents_router, telemetry_router
+from app.api.investigations import router as investigations_router
 from app.core.config import Settings, get_settings
 from app.db.session import (
     DatabaseConnectionError,
@@ -35,7 +36,7 @@ class HealthResponse(BaseModel):
     platform: str
     phase: int
     request_id: str
-    llm_provider: Literal["none", "ollama", "azure_openai"]
+    llm_provider: Literal["none", "ollama", "azure_openai", "groq", "gemini"]
     database_status: DatabaseStatus
 
 
@@ -116,6 +117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(telemetry_router)
     app.include_router(incidents_router)
+    app.include_router(investigations_router)
 
     return app
 

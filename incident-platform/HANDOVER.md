@@ -1,5 +1,37 @@
 # Handover Guide
 
+## Phase 4B completion handover — 2026-12-22
+
+The final deployed source supports optional `LLM_PROVIDER=none|groq|gemini`. Set the chosen provider's `{GROQ,GEMINI}_API_KEY` and `{GROQ,GEMINI}_MODEL`; optional per-provider `TIMEOUT_SECONDS` and `MAX_TOKENS` variables bound calls. `LLM_DAILY_REQUEST_BUDGET` and `LLM_DAILY_TOKEN_BUDGET` set persistent audit-backed UTC-day reservation budgets, defaulting to 10 and 40,000. Each call reserves 4,096 plus its output cap; this is not a billing guarantee. Raw telemetry is not sent, evidence IDs and candidate categories are validated, and provider prose is discarded. Deterministic fallback is active because neither provider is configured. Live provider verification remains pending.
+
+The previous opt-in simulator run passed in 53.73s and its two incidents are closed. Final deployed source refreshed health incident `59c1df2f-a2dc-4c0e-bc93-fb311086e0e1` as run `5d5a977b-dcf9-4b97-81ed-1a63f3d366f2`, with capacity-pressure confidence 0.70 and availability alternative 0.35. The chain cites telemetry `f7530ca5-793b-4b77-a1de-80c7428bff93` and `d05f925b-ae1f-4897-9cea-9cbb0de97150`, and dependency observation `011fc055-71f9-4249-aa96-0ef6eee7dac8`. Confidence is an uncalibrated heuristic, not proof of cause. Focused suite **37 passed in 6.01s**; complete backend **96 passed, 2 skipped in 66.73s**, each with one existing warning. The live simulator harness was not rerun after the final nearest-observation refinement.
+
+## Phase 4B final integration update
+
+Timestamped dependency observations are stored as internal audit rows once per edge per UTC minute while preserving the original edge timestamp. Investigations use bounded observations in the incident window without assuming continuous dependency existence. Optional Groq configuration is `LLM_PROVIDER=groq`, `GROQ_API_KEY`, `GROQ_MODEL`, and optional `GROQ_TIMEOUT_SECONDS` / `GROQ_MAX_TOKENS`. It receives only deterministic categories, supporting evidence IDs and status. Structured IDs are checked, while generated prose remains untrusted advisory and cannot alter deterministic scores or diagnosis. No Groq credentials or model are configured in the live deployment, so live provider verification remains pending.
+
+Focused investigation/provider/collection tests **26 passed in 5.32s**; full backend **85 passed, 2 skipped in 49.96s**, with one Starlette/httpx warning. The opt-in local simulator retry passed **1 test in 61.04s**. Investigation `4e0c4783-11aa-4dc7-995f-7ce0220a84f7` returned inconclusive with two 0.35 hypotheses, 24 capacity and 15 availability supporting evidence IDs, no contradictions and no causal chain. Health incident `68745071-0731-4e77-a908-c10605e1de6f` and metric incident `4c4dbbc8-d9b1-40c3-a673-0933281d70c7` closed following healthy telemetry. Initial live attempts and cleanup are recorded in DEVELOPMENT_LOG. All eight containers healthy with network isolation verified.
+
+## Target A integration deployment (2026-12-21)
+
+Backend, collector and bridge were rebuilt with shared validated database/pool capacity normalization and a fixed dependency GET path. All eight services were healthy, backend/collector were platform-only, and the bridge was dual-homed. The collector stored one `simulator_configuration` API → database edge at `12:53:01 UTC` and a fresh database connection metric of 2/20 at `12:53:07 UTC`. Repeated collection kept one edge with its first timestamp. Focused tests **41 passed in 43.54s**; full backend **80 passed, 2 skipped in 43.51s**, each with one existing warning.
+
+The old recovered incident's refreshed run `c4d00f0a-14f4-4ac3-8526-6a8375504611` remains inconclusive: the edge was observed after the incident window, and generic acquisition failures do not establish capacity exhaustion. Do not backdate the edge. Because the existing edge uniqueness constraint preserves only the first observation timestamp, ongoing repeated observations are not yet retained as a historical time series. Rule-versioned refresh fingerprints allow updated evaluation rules to re-evaluate a prior snapshot.
+
+## Phase 4B evidence hardening handover
+
+Final verification after the time-windowed dependency change: focused investigation **6 passed, 1 warning in 5.87s**; complete backend **75 passed, 2 skipped, 1 warning in 47.39s**. Skips are opt-in live simulator tests.
+
+Source now supports `POST /api/v1/incidents/{id}/investigation?refresh=true` and `GET /api/v1/incidents/{id}/investigation/history`. Refresh reuses the latest result if selected telemetry and dependency IDs are unchanged; changed evidence creates an auditable new run with distinct hypotheses. Five telemetry types each have a 100-event proximity budget. The causal chain explicitly distinguishes observed utilization from inferred relationships, requiring same-service evidence or a persisted directed dependency within the investigation window.
+
+The recovered incident's latest run `a63d652f-3562-4e07-93e8-65d6db37062d` is inconclusive, with no causal chain. API logs report acquisition failure without a capacity-specific error message; `pg_active_connections`/`max_connections` belongs to the database service, but no dependency edge exists and that metric name differs from the evaluator's supported threshold rule. Independent causal evidence remains missing. Incident history and closed status were preserved. The running backend has not been rebuilt with the new Phase 4B source.
+
+## Phase 4B investigation handover
+
+The new investigation endpoint starts or retrieves a single persisted snapshot per incident using internal telemetry only. `POST /api/v1/incidents/{id}/investigation` starts it; `GET` retrieves it. The snapshot stores audit stages, timeline, dependencies, hypotheses and evidence. Repeated requests return the same snapshot. The deterministic evaluator and MVP confidence formula are documented in README; the LLM provider protocol has no implementation. Current limits include 500 telemetry records, a 15-minute window, 100 edges, service discovery from incident-linked evidence, no refresh and no asserted causal chain without stronger support.
+
+Focused verification after the final isolation adjustment: **3 passed, 1 warning in 2.24s**. Full backend before that adjustment: **72 passed, 2 skipped, 1 warning in 48.80s**. Development incident `c69ce881-1f5f-458e-8c88-354b38ed7047` was investigated without contacting the simulator. It remained closed and produced an inconclusive snapshot, with availability confidence 0.35 and three supporting health observations. Phase 4C remains pending.
+
 ## Phase 4A live verification (2026-12-21)
 
 The opt-in operator-side simulator harness passed in 45.22s. Healthy baseline produced no new incidents. Existing connection exhaustion produced a degraded service-health observation and one `high` `service_health` incident (`c69ce881-1f5f-458e-8c88-354b38ed7047`) with four telemetry-linked evidence records. Repeated detection created no duplicate. Fresh healthy telemetry closed the incident, preserving all four evidence records. Cleanup released the simulator connections. Eight services were healthy and platform/target network isolation remained intact. Live critical severity and sustained metric detection were not independently demonstrated in this run.

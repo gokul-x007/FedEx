@@ -11,8 +11,26 @@ def target_url() -> str:
     if (p.scheme,p.hostname,p.port,p.path,p.query,p.fragment,p.username,p.password)!=("http","target-a-shop-api",8001,"/observability/telemetry","","",None,None): raise RuntimeError("Unapproved Target A observability destination.")
     return value
 TARGET=target_url(); app=FastAPI(title="Target A read-only telemetry bridge")
+DEPENDENCIES_TARGET = "http://target-a-shop-api:8001/observability/dependencies"
 @app.get("/health")
 def health(): return {"status":"ok","scope":"read_only_bridge"}
+@app.get("/v1/dependencies")
+def dependencies():
+    try:
+        raw = bytearray()
+        with httpx.stream("GET", DEPENDENCIES_TARGET, timeout=3.0, follow_redirects=False) as response:
+            response.raise_for_status()
+            for chunk in response.iter_bytes():
+                raw.extend(chunk)
+                if len(raw) > 512_000:
+                    raise HTTPException(502, "Dependency response exceeds allowed size.")
+        import json
+        body = json.loads(raw)
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(503, "Target dependency source unavailable.") from None
+    if not isinstance(body, dict) or not isinstance(body.get("edges"), list) or len(body["edges"]) > 100:
+        raise HTTPException(502, "Malformed target dependency response.")
+    return body
 @app.get("/v1/telemetry/{kind}")
 def telemetry(kind:str,limit:int=Query(100,ge=1,le=100)):
     if kind not in _TYPES: raise HTTPException(404,"Unknown fixed telemetry endpoint.")

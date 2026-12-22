@@ -8,6 +8,7 @@ import pytest
 
 from app.adapters.target_a import AdapterError, ReadOnlyTargetAAdapters
 from app.collection import TelemetryCollector
+from app.models.metric_normalization import connection_capacity
 
 def event() -> dict[str, object]:
     return {"event_id": str(uuid4()), "target_id": str(uuid4()), "event_type": "metric", "name": "test_metric", "occurred_at": datetime.now(UTC).isoformat(), "observed_at": datetime.now(UTC).isoformat(), "source": "test", "provenance": {"is_simulated": True}, "payload": {}, "value": 1.0, "unit": "count"}
@@ -59,12 +60,36 @@ def test_collector_is_bounded_and_duplicate_safe() -> None:
         return original(transport=httpx.MockTransport(handler), base_url="http://test")
     class MockAdapters:
         def read(self, capability, _client): return adapters.read(capability, mock_client())
+        def read_dependencies(self, _client):
+            from app.adapters.target_a import DependencyResponse
+            return DependencyResponse(target_id=uuid4(), simulated=True, provenance="simulator_configuration", services=[], edges=[])
     audits = []
-    collector = TelemetryCollector(MockAdapters(), batch_size=1, audit_writer=lambda *args: audits.append(args))
+    collector = TelemetryCollector(MockAdapters(), batch_size=1, audit_writer=lambda *args: audits.append(args), dependency_writer=lambda _: None)
     # Patch httpx.Client construction only inside this test's collector call.
     httpx.Client = mock_client  # type: ignore[assignment]
     try: outcome = collector.poll_once()
     finally: httpx.Client = original  # type: ignore[assignment]
     assert outcome.received == 6 and outcome.deduplicated == 6 and outcome.failures == 0
     assert calls.count("/api/v1/telemetry/events") == 6
-    assert collector.last_status == "healthy" and len(audits) == 12
+    assert collector.last_status == "healthy" and len(audits) == 14
+
+
+def test_actual_connection_metrics_are_normalized_without_mixing_scopes():
+    database = connection_capacity("pg_active_connections", 19, "connections", {"max_connections": 20})
+    pool = connection_capacity("pg_connections_active", 9, "connections", {"pool_max": 10})
+    assert (database.scope, database.value, database.limit) == ("database", 19, 20)
+    assert (pool.scope, pool.value, pool.limit) == ("application_pool", 9, 10)
+    assert connection_capacity("pg_active_connections", 19, "connections", {"pool_max": 20}) is None
+    assert connection_capacity("pg_active_connections", 19, "connections", {"max_connections": True}) is None
+
+
+def test_dependency_adapter_contract_and_fixed_get():
+    source, dest, target = uuid4(), uuid4(), uuid4()
+    body = {"simulated": True, "target_id": str(target), "provenance": "simulator_configuration",
+            "services": [{"service_id": str(source), "name": "api", "type": "api"}, {"service_id": str(dest), "name": "db", "type": "database"}],
+            "edges": [{"source_service_id": str(source), "source": "api", "destination_service_id": str(dest), "destination": "db", "provenance": "simulator_configuration"}]}
+    with client(lambda req: httpx.Response(200, json=body) if req.method == "GET" and req.url.path == "/v1/dependencies" else httpx.Response(404)) as http:
+        assert ReadOnlyTargetAAdapters().read_dependencies(http).edges[0].destination_service_id == dest
+    body["edges"][0]["destination_service_id"] = str(source)
+    with client(lambda _: httpx.Response(200, json=body)) as http:
+        with pytest.raises(AdapterError): ReadOnlyTargetAAdapters().read_dependencies(http)

@@ -36,7 +36,17 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
 
     # Optional LLM explanation provider (core workflow runs without any LLM).
-    llm_provider: Literal["none", "ollama", "azure_openai"] = "none"
+    llm_provider: Literal["none", "ollama", "azure_openai", "groq", "gemini"] = "none"
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str | None = Field(default=None, max_length=150, pattern=r"^[A-Za-z0-9._-]*$")
+    gemini_timeout_seconds: float = Field(default=5.0, gt=0, le=15)
+    gemini_max_tokens: int = Field(default=512, ge=64, le=1024)
+    llm_daily_request_budget: int = Field(default=10, ge=0, le=10000)
+    llm_daily_token_budget: int = Field(default=40000, ge=0, le=10000000)
+    groq_api_key: SecretStr | None = None
+    groq_model: str | None = Field(default=None, max_length=150)
+    groq_timeout_seconds: float = Field(default=5.0, gt=0, le=15)
+    groq_max_tokens: int = Field(default=512, ge=64, le=1024)
     ollama_base_url: str | None = None
     ollama_model: str | None = None
     azure_openai_endpoint: str | None = None

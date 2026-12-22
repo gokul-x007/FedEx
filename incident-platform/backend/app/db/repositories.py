@@ -233,6 +233,23 @@ class DependencyEdgeRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
+    def record_observation(self, *, target_id: UUID, source_service_id: UUID,
+                           destination_service_id: UUID, observed_at: datetime,
+                           provenance: str, evidence_source: str) -> bool:
+        """Insert the first observation atomically; retain its actual timestamp."""
+        from sqlalchemy.dialects.postgresql import insert
+
+        _require_service_for_target(self._session, source_service_id, target_id)
+        _require_service_for_target(self._session, destination_service_id, target_id)
+        if source_service_id == destination_service_id:
+            raise RelationshipIntegrityError("Dependency endpoints must differ.")
+        statement = insert(DependencyEdge).values(
+            target_id=target_id, source_service_id=source_service_id,
+            destination_service_id=destination_service_id, observed_at=observed_at,
+            provenance=provenance, evidence_source=evidence_source,
+        ).on_conflict_do_nothing(index_elements=["target_id", "source_service_id", "destination_service_id", "provenance"]).returning(DependencyEdge.id)
+        return self._session.scalar(statement) is not None
+
     def create(
         self,
         *,
