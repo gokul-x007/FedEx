@@ -54,4 +54,51 @@ describe('monitoring workspace', () => {
     pending.forEach(resolve => resolve(new Response(null,{status:503})));
     expect(await screen.findByText(/Incident data unavailable: Request failed \(HTTP 503\)/)).toBeInTheDocument();
   });
+  it('organizes an incident into persistent investigation and report workspaces without automatic writes', async () => {
+    const snapshot = {incident_id:incident.id,run_id:'snapshot-1',status:'inconclusive',root_cause:null,confidence:0,stages:['understand','retrieve','diagnose'],window_start:'2026-12-20T12:00:00Z',window_end:'2026-12-20T13:00:00Z',provider_status:'deterministic_fallback',provider_reason:'unconfigured',provider_output:null,limitations:[],missing_evidence:[],supporting_evidence_ids:[],contradictory_evidence_ids:[],dependencies:[],causal_chain:[],recovery_observations:[],timeline:[{telemetry_id:'telemetry-1',event_id:'event-1',service_id:'service-1',type:'metric',name:'connections',occurred_at:'2026-12-20T12:00:00Z',source:'collector',is_simulated:true}],hypotheses:[]};
+    window.location.hash = `#/incidents/${incident.id}`;
+    const fetcher = vi.spyOn(globalThis,'fetch').mockImplementation(async input => {
+      const path=String(input);
+      if(path.endsWith('/health')) return Response.json(health);
+      if(path.includes('?limit=500')) return Response.json([incident]);
+      if(path.endsWith('/investigation/history') || path.endsWith('/reports')) return Response.json([]);
+      if(path.endsWith('/investigation')) return Response.json(snapshot);
+      return Response.json(incident);
+    });
+    render(<App/>);
+    await screen.findByText('Observed degraded health');
+    fireEvent.click(screen.getByRole('button',{name:/02 Investigation/}));
+    expect(await screen.findByText('Inconclusive diagnosis')).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'Evidence & timeline'}));
+    expect(screen.getByText('connections')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Search telemetry'),{target:{value:'connection'}});
+    fireEvent.click(screen.getByRole('button',{name:/03 Report & review/}));
+    expect(await screen.findByText('No report available')).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:/02 Investigation/}));
+    expect(screen.getByLabelText('Search telemetry')).toHaveValue('connection');
+    expect(fetcher.mock.calls.every(call=>(call[1]?.method??'GET')==='GET')).toBe(true);
+  });
+  it('derives severity breakdown from returned incidents', async () => {
+    mockApi([incident,{...incident,id:'two',severity:'critical'}]); render(<App/>);
+    await screen.findByText('Severity at a glance');
+    const mix=screen.getByText('Severity at a glance').closest('.distribution') as HTMLElement;
+    await waitFor(()=>expect(within(mix).getByText('critical').parentElement).toHaveTextContent('1'));
+    expect(within(mix).getByText('high').parentElement).toHaveTextContent('1');
+    expect(within(mix).getByText('low').parentElement).toHaveTextContent('0');
+  });
+  it('retries a failed incident read without a write request', async () => {
+    let unavailable = true;
+    window.location.hash = `#/incidents/${incident.id}`;
+    const fetcher = vi.spyOn(globalThis,'fetch').mockImplementation(async input => {
+      const path=String(input);
+      if (path.endsWith('/health')) return Response.json(health);
+      if (path.includes('?limit=500')) return Response.json([incident]);
+      if (path.endsWith(`/incidents/${incident.id}`)) return unavailable ? new Response(null,{status:503}) : Response.json(incident);
+      return new Response(null,{status:404});
+    });
+    render(<App/>); expect(await screen.findByRole('button',{name:'Retry loading incident'})).toBeInTheDocument();
+    unavailable=false; fireEvent.click(screen.getByRole('button',{name:'Retry loading incident'}));
+    expect(await screen.findByText('Observed degraded health')).toBeInTheDocument();
+    expect(fetcher.mock.calls.every(call => (call[1]?.method ?? 'GET') === 'GET')).toBe(true);
+  });
 });

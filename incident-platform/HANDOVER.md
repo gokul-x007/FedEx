@@ -1,5 +1,13 @@
 # Handover Guide
 
+## Phase 5E readability and reliability handover
+
+Important copy, identifiers, forms and review content use larger readable styles and wrap on narrow screens. Investigation telemetry is filtered and paged 25 at a time. Failed reads can be retried without writes. If a decision result is uncertain, the current report must be successfully reloaded before resubmission; approvals remain record-only and reviewer identity unverified. Type check, 27 frontend tests and build passed, with GET-only live fixture verification. Browser and responsive visual verification at 100% zoom are still required; the changes have not been deployed in this session. Use the README deployment command and avoid mutation buttons during read-only verification.
+
+## Phase 5D redesign handover
+
+Incident details now use persistent Overview, Investigation and Report & review sections; investigation and report subnavigation progressively disclose the existing evidence and review functionality. The overview severity mix uses only API-returned incident records. Explicit internal write actions, non-execution review and self-declared reviewer safeguards remain. Type check, build and 22 tests passed, and both fixtures were checked with live GET-only requests through Vite. This source was not deployed or visually inspected in this session. Deploy using the README command and manually inspect desktop, tablet and mobile layout, keyboard focus, filters, snapshot selection and record-only review messaging without triggering mutations.
+
 ## Phase 5C reporting and human review handover
 
 The report section in incident detail reads report history, supports explicit generation from the latest investigation, and shows report-specific recommendations and reviews. Review uses a self-declared reviewer, optional reason and confirmation; a conflicting decision reloads persisted state. Review is immutable and record-only, with no target execution or operational authorization. Generic validation/rollback plans require operator assessment. Type check, build and 18 tests passed; both existing report fixtures were verified by GET only. The new frontend source was not deployed or visually checked in this session. Rebuild the frontend, inspect desktop and mobile, then complete the final hackathon demo and submission checks.

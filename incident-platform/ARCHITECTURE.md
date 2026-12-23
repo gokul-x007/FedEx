@@ -1,5 +1,13 @@
 # Architecture
 
+## Phase 5E frontend refinement
+
+The frontend adds a shared readability stylesheet, client-side pagination of the existing bounded investigation timeline (25 matching records per page), GET-only read retries and a review recovery guard. When a review outcome or conflict cannot be confirmed, another submission is blocked until the current report is successfully reloaded. The existing API, backend, network boundaries, provider budgets and explicit-write semantics are unchanged; no dependencies or migrations were added. Type check, 27 frontend tests and build passed. Browser visual and accessibility verification was unavailable.
+
+## Phase 5D frontend experience
+
+The incident page now maintains mounted Overview, Investigation and Report & review workspaces; compact subnavigation groups investigation assessment, hypotheses and evidence, and report summary, recommendations and supporting records. Switching views preserves component state, requests and selections. The existing API client, polling, explicit mutations, idempotency and conflict handling remain unchanged. Overview severity counts are computed from the bounded incident list; no synthetic trend data is introduced. Styling uses existing React/Vite dependencies. Type check, 22 tests, production build and live GET-only proxy checks passed; browser visual and keyboard verification was unavailable.
+
 ## Phase 5C report and review frontend
 
 The report workspace reads incident-scoped report history and the latest investigation; it uses full report snapshots to select versions and their own review records. Explicit generation uses the backend's latest persisted investigation and idempotency semantics. Each recommendation has a bounded form, confirmation step, in-flight guard and abort cleanup. Decisions call the existing internal record-only endpoint; a 409 reloads that report's persisted state. The UI does not execute remediation, access a target or provider, or infer evidence mappings. Generic plans require operator assessment and reviewer identities are unverified. Type check, build and 18 frontend tests passed; live verification used GET only. No Phase 5C browser inspection or deployment occurred in this session.

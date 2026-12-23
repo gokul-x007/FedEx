@@ -1,5 +1,21 @@
 # the platform
 
+## Phase 5E readability and operator refinement
+
+Meaningful incident, investigation, evidence, recommendation and review content now uses larger body text, stronger contrast, more line spacing and wrapping for long identifiers. The evidence timeline shows 25 matching events per page; search and type filtering reset to the first page, and navigation retains the selected investigation context. Failed incident, investigation and report reads offer in-place GET-only retries.
+
+If a review submission cannot be confirmed, the review controls require a successful report reload before another submission. A conflict still reloads the persisted decision when possible. This protects against retrying an action whose outcome is unknown; review remains an explicit, immutable, record-only internal operation. No new dependency, backend change or migration was introduced.
+
+Verification: TypeScript passed; **27 frontend tests passed** using `npm.cmd test -- --maxWorkers=1`; production build passed. Live read-only backend checks returned health `ok`, database `connected`, and both existing 404-event investigation fixtures with their approved/rejected review states. No live mutation or provider call was made. Browser automation was unavailable: comfort at 100% zoom, desktop/tablet/mobile layout, contrast and keyboard behavior require manual verification. This source has not been deployed in this session.
+
+## Phase 5D product experience
+
+The light Nexora interface uses a violet and coral identity, a workflow-oriented overview and an incident severity breakdown calculated from the latest returned incident records. Incident detail is organized into Overview, Investigation and Report & review; these sections stay mounted when switching so users retain their place and inputs. Investigation offers Assessment, Hypotheses, and Evidence & timeline views. Reports offer Executive summary, Recommendations & review, and Supporting record views. The evidence timeline remains searchable and filtered; the backend does not supply a direct evidence-to-telemetry mapping.
+
+Existing monitoring, snapshot history, explicit investigation and report actions, and confirmed record-only decisions remain available. Opening an incident makes GET requests only. Approval is not execution or operational authorization, and reviewers are self-declared and unverified. Scores are uncalibrated heuristics; the dashboard distribution is limited to the 500 returned records. No dependencies, backend changes or migrations were added.
+
+Verification: TypeScript check passed, **22 frontend tests passed**, production build passed, and the local Vite proxy returned health plus both existing diagnosed and inconclusive fixtures through GET requests. No live mutation or provider request was made. Browser automation was unavailable, so desktop, tablet and mobile visual, keyboard and overflow checks remain manual and the redesign has not been deployed in this session. From `incident-platform`, run `docker compose up -d --build frontend` to deploy; then open the incident register and inspect the overview, investigation sections, report sections and existing review at desktop, tablet and mobile widths. Do not click investigation, generation or review actions unless those internal writes are intended.
+
 ## Phase 5C reporting and human review frontend
 
 Incident detail loads existing report history with `GET /api/v1/incidents/{id}/reports` and the latest investigation with GET. An explicit Generate report action calls `POST .../reports`, using the latest persisted investigation rather than the snapshot selected in the investigation viewer; unchanged snapshots reuse reports. Report history exposes version, creation time, snapshot association and the report's own review state. Report detail is reloaded through `GET .../reports/{report_id}` after a decision or conflict; recommendation data is included in the report response. The existing recommendations GET endpoint also remains available.

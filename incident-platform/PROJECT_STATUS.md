@@ -1,5 +1,9 @@
 # Project Status
 
+> Phase 5E source improves body-content typography and wrapping, adds 25-event evidence pagination and GET-only recovery for failed reads, and requires a fresh report read before retrying an uncertain review. Type check, 27 frontend tests and build passed; live fixtures verified by GET only. Browser desktop/tablet/mobile and 100% zoom verification remains outstanding; source not deployed in this session. No backend changes, dependencies or migrations.
+
+> Phase 5D source redesign: violet/coral light identity, data-derived incident mix, persistent incident workspace and focused investigation/report navigation. Type check, 22 frontend tests and production build passed. Both live fixture journeys were checked through proxy GETs, with no mutation or LLM request. Desktop, tablet and mobile visual/keyboard checks remain outstanding because browser automation was unavailable; source not deployed in this session.
+
 > Phase 5C source implements report history and generation, standalone evidence-based reports, recommendation packages and confirmed record-only human reviews. Type check and build passed; 18 frontend tests passed. Both live report fixtures were verified by GET only. Reviewer identity is unverified and no remediation is executed. Phase 5C source has not been deployed or visually inspected in this session; desktop/mobile verification and final submission checks remain.
 
 > Phase 5B source: investigation detail, explicit start/refresh, snapshot history, stage, hypothesis, evidence, timeline, causal, dependency, recovery and provider views are implemented. Type check and build passed; 10 frontend tests passed. Live GET-only checks confirmed the diagnosed 0.70 and inconclusive 0.00/leading 0.55 fixtures. No live investigation POST was run. Browser desktop/mobile verification remains outstanding for these changes. Phase 5C reporting and approval UI remains pending.

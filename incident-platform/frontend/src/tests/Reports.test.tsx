@@ -16,6 +16,43 @@ function setup(reports=[report], investigation=true){return vi.spyOn(globalThis,
   return new Response(null,{status:404});
 });}
 describe('incident reporting and review',()=>{
+  it('recovers an unavailable report read with a GET-only retry',async()=>{
+    let unavailable=true;
+    const fetcher=vi.spyOn(globalThis,'fetch').mockImplementation(async input=>{
+      if(String(input).endsWith('/investigation')) return Response.json({run_id:'snapshot-1'});
+      return unavailable ? new Response(null,{status:503}) : Response.json([report]);
+    });
+    render(<Reports incidentId="incident-1"/>); await screen.findByText('Reports unavailable');
+    unavailable=false; fireEvent.click(screen.getByRole('button',{name:'Retry loading reports'}));
+    expect(await screen.findByText('Review connection capacity')).toBeInTheDocument();
+    expect(fetcher.mock.calls.every(call=>(call[1]?.method??'GET')==='GET')).toBe(true);
+  });
+  it('requires a successful report reload before retrying an uncertain review',async()=>{
+    let reloads=0;
+    const fetcher=vi.spyOn(globalThis,'fetch').mockImplementation(async(input,init)=>{
+      const path=String(input); if(init?.method==='POST')return new Response(null,{status:409});
+      if(path.endsWith('/investigation'))return Response.json({run_id:'snapshot-1'});
+      if(path.endsWith('/reports'))return Response.json([report]);
+      reloads++; return reloads===1 ? new Response(null,{status:503}) : Response.json(reviewed('rejected'));
+    });
+    render(<Reports incidentId="incident-1"/>); await screen.findByText('Review connection capacity');
+    fireEvent.change(screen.getByLabelText('Reviewer name'),{target:{value:'Operator'}});
+    fireEvent.click(screen.getByRole('button',{name:'Approve for record'})); fireEvent.click(screen.getByRole('button',{name:'Confirm approval'}));
+    expect(await screen.findByText(/conflicting decision exists, but the current report could not be reloaded/)).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Confirm approval'})).toBeDisabled();
+    fireEvent.click(screen.getByRole('button',{name:'Reload review status'}));
+    expect(await screen.findByText('Reviewer',{selector:'dd'})).toBeInTheDocument();
+    expect(fetcher.mock.calls.filter(call=>call[1]?.method==='POST')).toHaveLength(1);
+  });
+  it('exposes the recommendation and review section through the compact report navigation',async()=>{
+    setup([reviewed('approved')]); render(<Reports incidentId="incident-1" compact/>);
+    await screen.findByText('Capacity pressure');
+    fireEvent.click(screen.getByRole('button',{name:'Recommendations & review'}));
+    expect(screen.getByText('Review connection capacity')).toBeVisible();
+    expect(screen.getByText('Reviewer',{selector:'dd'})).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'Supporting record'}));
+    expect(screen.getByText('Timeline, relationships & recovery')).toBeVisible();
+  });
   it('loads report and recommendation with GET only and labels record-only review',async()=>{
     const f=setup(); render(<Reports incidentId="incident-1"/>);
     expect(screen.getByText('Loading reports…')).toBeInTheDocument();

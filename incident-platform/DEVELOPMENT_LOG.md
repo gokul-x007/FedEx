@@ -1,5 +1,15 @@
 # Development Log
 
+## Phase 5E readability and reliability
+
+- Increased meaningful content, reference, review and form typography; improved contrast, wrapping and mobile stacking. Added paginated investigation telemetry browsing, GET-only retry for failed incident/investigation/report reads, and an explicit successful-reload requirement before resubmitting an uncertain review. Preserved prior Phase 5D work and all backend behavior.
+- `npx.cmd tsc --noEmit` passed; `npm.cmd test -- --maxWorkers=1` passed **27 tests**; `npm.cmd run build` passed. GET-only live checks returned health `ok`, database `connected`, and 404 timeline records for each existing diagnosed/approved and inconclusive/rejected fixture. No live mutation or provider calls. Browser automation unavailable; 100% zoom, keyboard and responsive visual checks remain manual. No deployment performed.
+
+## Phase 5D product redesign
+
+- Reorganized incident detail into mounted overview, investigation and report/review sections, with focused subnavigation for assessment, hypotheses, evidence, summary and recommendations. Added an overview workflow introduction and severity counts derived from returned incidents; redesigned light palette, typography, hierarchy and responsive styling. Existing monitoring, investigation, report and record-only review flows remain intact; no dependencies, backend changes or migrations.
+- TypeScript passed; frontend tests **22 passed**; production build passed. Local Vite proxy returned HTTP 200, API `ok`, database `connected`, and both closed diagnosed/approved and inconclusive/rejected fixtures through GET only. No live writes or provider calls. Browser automation was unavailable, so desktop/tablet/mobile visual, keyboard and overflow checks were not performed. Redesign was not deployed in this session.
+
 ## Phase 5C reporting and review frontend
 
 - Added report retrieval and explicit generation, version/snapshot selection, report evidence and recommendation packages, and confirmed approval/rejection with duplicate prevention and 409 state reload. New investigation completion refreshes report prerequisites. Reviewer identity is unverified; no operation executes remediation. No new dependencies, backend changes or migrations.

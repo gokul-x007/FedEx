@@ -7,6 +7,43 @@ const snapshot = {incident_id:'incident-1',run_id:'snapshot-1',status:'diagnosed
 const old = {...snapshot,run_id:'snapshot-0',status:'inconclusive',root_cause:null,confidence:0,provider_status:'validated_advisory',provider_reason:'validated_advisory',causal_chain:[],hypotheses:[{...snapshot.hypotheses[0],confidence:.55}]};
 afterEach(() => vi.restoreAllMocks());
 describe('investigation workspace', () => {
+  it('pages a large telemetry timeline and resets paging when filtered', async () => {
+    const many = {...snapshot, timeline:Array.from({length:60},(_,i)=>({...snapshot.timeline[0],telemetry_id:`telemetry-${i}`,event_id:`event-${i}`,name:`metric-${i}`}))};
+    vi.spyOn(globalThis,'fetch').mockImplementation(async input => Response.json(String(input).endsWith('/history') ? [many] : many));
+    render(<Investigation incidentId="incident-1" compact/>);
+    await screen.findByText('Latest investigation'); fireEvent.click(screen.getByRole('button',{name:'Evidence & timeline'}));
+    expect(screen.getByText('Showing 1 to 25 of 60 matching events')).toBeInTheDocument();
+    expect(screen.getByText('metric-0')).toBeVisible(); expect(screen.queryByText('metric-25')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Next'}));
+    expect(screen.getByText('Showing 26 to 50 of 60 matching events')).toBeInTheDocument();
+    expect(screen.getByText('metric-25')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Search telemetry'),{target:{value:'metric-0'}});
+    expect(screen.getByText('metric-0')).toBeVisible(); expect(screen.queryByRole('button',{name:'Previous'})).not.toBeInTheDocument();
+  });
+  it('retries unavailable investigation reads without triggering an investigation', async () => {
+    let unavailable = true;
+    const fetcher = vi.spyOn(globalThis,'fetch').mockImplementation(async input => {
+      if (String(input).endsWith('/history')) return Response.json([snapshot]);
+      return unavailable ? new Response(null,{status:503}) : Response.json(snapshot);
+    });
+    render(<Investigation incidentId="incident-1"/>);
+    await screen.findByRole('alert'); expect(screen.getByRole('button',{name:'Start investigation'})).toBeDisabled();
+    unavailable = false; fireEvent.click(screen.getByRole('button',{name:'Retry loading investigation'}));
+    expect(await screen.findByText('Latest investigation')).toBeInTheDocument();
+    expect(fetcher.mock.calls.every(call => (call[1]?.method ?? 'GET') === 'GET')).toBe(true);
+  });
+  it('shows hypothesis details and evidence through focused investigation sections', async () => {
+    vi.spyOn(globalThis,'fetch').mockImplementation(async input => Response.json(String(input).endsWith('/history') ? [snapshot] : snapshot));
+    render(<Investigation incidentId="incident-1" compact/>);
+    await screen.findByText('Latest investigation');
+    fireEvent.click(screen.getByRole('button',{name:'Hypotheses'}));
+    expect(screen.getByText('Hypothesis analysis')).toBeVisible();
+    fireEvent.click(screen.getByText('Connection capacity pressure',{selector:'.hyp-name strong'}));
+    expect(screen.getByText('Evidence supported')).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'Evidence & timeline'}));
+    expect(screen.getByText('connections')).toBeVisible();
+    expect(screen.getByText('Causal chain')).toBeVisible();
+  });
   it('loads an existing diagnosed snapshot using GET only and supports evidence filters', async () => {
     const fetcher = vi.spyOn(globalThis,'fetch').mockImplementation(async input => Response.json(String(input).endsWith('/history') ? [snapshot,old] : snapshot));
     render(<Investigation incidentId="incident-1"/>);
