@@ -1,4 +1,4 @@
-"""FastAPI application entry point for the platform (Phase 2 contracts and database)."""
+"""FastAPI entry point for Nexora's incident intelligence platform."""
 
 import logging
 import re
@@ -27,7 +27,7 @@ from app.db.session import (
 logger = logging.getLogger("platform.api")
 
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
-PHASE_NUMBER = 3
+PHASE_NUMBER = 6
 
 
 class HealthResponse(BaseModel):
@@ -66,10 +66,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title=cfg.platform_name,
-        version="0.4.0-alpha",
+        version="0.6.0-alpha",
         description=(
-            "Read-only, system-agnostic incident root cause analysis platform. "
-            "Phase 4A: deterministic persisted-telemetry incident detection."
+            "Read-only incident intelligence with deterministic detection, "
+            "evidence-based investigation, reports, and record-only human review."
         ),
         lifespan=lifespan,
     )

@@ -292,7 +292,7 @@ def test_database_connectivity_and_health_connected(test_db_engine: Engine) -> N
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "ok"
-    assert body["phase"] == 3
+    assert body["phase"] == 6
     assert body["database_status"] == "connected"
     assert "change_me_local_dev_only" not in response.text
     dispose_engine()

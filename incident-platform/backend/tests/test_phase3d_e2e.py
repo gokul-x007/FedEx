@@ -22,8 +22,9 @@ def test_normal_incident_recovery_collection_persists_distinguishable_evidence()
         assert controller.get(f"{shop}/health").json()["status"] == "healthy"
         assert controller.get(f"{shop}/api/products").status_code == 200
         time.sleep(12)  # one bounded collector interval
-        start = controller.post(f"{injector}/scenarios/db-exhaustion/start", json={"connections": 19})
+        start = controller.post(f"{injector}/scenarios/db-exhaustion/start", json={"hold_connections": 19})
         assert start.status_code == 200 and start.json()["active"] is True
+        assert start.json()["held_connections"] >= 16
         assert controller.get(f"{shop}/health").json()["status"] in {"degraded", "unhealthy"}
         with ThreadPoolExecutor(max_workers=8) as pool:
             responses = list(pool.map(lambda _: httpx.get(f"{shop}/api/products", timeout=5.0), range(16)))
@@ -70,9 +71,13 @@ def test_phase4a_live_detection_and_recovery() -> None:
         baseline = client.post(f"{backend}/api/v1/incidents/detect", json={"target_id": TARGET})
         baseline.raise_for_status()
         assert baseline.json()["created_incident_ids"] == []
-        response = client.post(f"{injector}/scenarios/db-exhaustion/start", json={"connections": 19})
+        before = client.get(f"{backend}/api/v1/incidents", params={"target_id": TARGET, "limit": 500})
+        before.raise_for_status()
+        existing_ids = {item["id"] for item in before.json()}
+        response = client.post(f"{injector}/scenarios/db-exhaustion/start", json={"hold_connections": 19})
         response.raise_for_status()
         assert response.json()["active"] is True
+        assert response.json()["held_connections"] >= 16
         abnormal = client.get(f"{shop}/health").json()["status"]
         assert abnormal in {"degraded", "unhealthy"}
         with ThreadPoolExecutor(max_workers=24) as pool:
@@ -82,13 +87,19 @@ def test_phase4a_live_detection_and_recovery() -> None:
         with engine.connect() as conn:
             abnormal_count = conn.scalar(text("SELECT count(*) FROM telemetry_events WHERE target_id=:target AND event_type='service_health' AND occurred_at>=:started AND payload->>'health_status' IN ('unhealthy','degraded')"), {"target": TARGET, "started": started})
         assert abnormal_count > 0
-        detection = client.post(f"{backend}/api/v1/incidents/detect", json={"target_id": TARGET})
-        detection.raise_for_status()
-        ids = detection.json()["created_incident_ids"]
-        assert ids
-        listed = client.get(f"{backend}/api/v1/incidents", params={"target_id": TARGET})
-        listed.raise_for_status()
-        by_id = {item["id"]: item for item in listed.json()}
+        # The worker may create the incident before a manual request runs.
+        # Poll the read API for genuinely new incidents rather than assuming
+        # that the manual endpoint owns the creation race.
+        by_id = {}
+        for _ in range(90):
+            listed = client.get(f"{backend}/api/v1/incidents", params={"target_id": TARGET, "limit": 500})
+            listed.raise_for_status()
+            by_id = {item["id"]: item for item in listed.json()}
+            ids = list(set(by_id) - existing_ids)
+            if ids:
+                break
+            time.sleep(1)
+        assert ids, "Automatic detection did not create an incident within the bounded wait."
         for incident_id in ids:
             detail = client.get(f"{backend}/api/v1/incidents/{incident_id}")
             detail.raise_for_status()

@@ -120,6 +120,33 @@ services:
       timeout: 3s
       retries: 3
 
+  detection-worker:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    container_name: platform-detection-worker
+    restart: unless-stopped
+    command: ["python", "-m", "app.detection.worker"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-platform_dev}:${POSTGRES_PASSWORD:-change_me_local_dev_only}@postgres:5432/${POSTGRES_DB:-platform_internal}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      AUTO_DETECTION_ENABLED: ${AUTO_DETECTION_ENABLED:-true}
+      AUTO_DETECTION_INTERVAL_SECONDS: ${AUTO_DETECTION_INTERVAL_SECONDS:-30}
+      AUTO_DETECTION_BATCH_SIZE: ${AUTO_DETECTION_BATCH_SIZE:-25}
+      AUTO_DETECTION_STATEMENT_TIMEOUT_SECONDS: ${AUTO_DETECTION_STATEMENT_TIMEOUT_SECONDS:-20}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      demo-bootstrap:
+        condition: service_completed_successfully
+    networks:
+      - platform_internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os; os.kill(1, 0)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
   demo-bootstrap:
     build:
       context: .

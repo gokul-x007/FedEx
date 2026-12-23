@@ -1,5 +1,11 @@
 # Development Log
 
+## Phase 6A automatic detection integration
+
+- Confirmed the previous collector only ingested telemetry and detection required the manual POST. Added an internal-network-only scheduled worker using the existing detector, transaction-scoped advisory lock and bounded telemetry selection. Per-target fingerprints avoid unchanged scans; failures roll back without marking work complete, and startup rescans after restart. Updated phase and OpenAPI metadata, Compose configuration and example settings. No schema or target-access change.
+- Corrected opt-in simulator test input to `hold_connections` and changed its incident check to allow the automatic worker to win the creation race. The simulator tests were not executed. Isolated worker tests cover creation, evidence, recovery, duplicate prevention, concurrency with manual detection, failure rollback/retry, one-cycle scheduling, shutdown, batching and skipping irrelevant events; explicit investigation, report and record-only review were verified with deterministic provider fallback.
+- Backend regression: **110 passed, 2 skipped, 1 deselected, 1 warning in 82.10s**. The excluded test downgrades the database schema to base, prohibited by this task; the two skips are opt-in live simulator tests. The disposable test databases used by remaining fixtures were verified absent before creation. Frontend TypeScript passed, **27 tests passed**, production build passed. Compose configuration validated; eight existing containers healthy, network isolation checked, and `platform_internal` remained at `0002_integrity_hardening`. Existing backend health returned phase 3 because the new source was not deployed. No live injection, mutation request or provider call was made.
+
 ## Phase 5E readability and reliability
 
 - Increased meaningful content, reference, review and form typography; improved contrast, wrapping and mobile stacking. Added paginated investigation telemetry browsing, GET-only retry for failed incident/investigation/report reads, and an explicit successful-reload requirement before resubmitting an uncertain review. Preserved prior Phase 5D work and all backend behavior.

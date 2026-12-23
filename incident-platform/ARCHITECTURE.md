@@ -1,5 +1,11 @@
 # Architecture
 
+## Phase 6A automatic detection
+
+`app.detection.worker` is a separate Compose process attached only to `platform_internal`. It keyset-pages registered target IDs, fingerprints committed relevant internal telemetry with a count and latest creation time, and calls the same `detect_for_target` used by the manual endpoint when a fingerprint changes. Each target uses its own bounded PostgreSQL transaction and the detector's existing per-target advisory lock; failures roll back and are retried in a later pass. Fingerprints update only after commit. The cache is bounded, process-local and reconstructed after restart. Configurable interval, batch size and SQL/lock timeout bound individual work; the loop waits interruptibly between passes. It neither calls target systems nor invokes the investigation/provider path.
+
+The existing detector's latest-5,000-event bound still applies. Fingerprint counting is proportional to stored relevant telemetry and can time out at scale; repeated failures appear in sanitized worker logs. Batch traversal increases detection latency when many targets exist. The container health probe checks process liveness, not successful scans, and API health does not expose worker status. No schema or network-boundary change was required. Isolated tests cover automatic creation, duplicate prevention, recovery, manual concurrency, rollback/retry, scheduling, shutdown and explicit investigation/report/review; opt-in disruptive E2E was not run.
+
 ## Phase 5E frontend refinement
 
 The frontend adds a shared readability stylesheet, client-side pagination of the existing bounded investigation timeline (25 matching records per page), GET-only read retries and a review recovery guard. When a review outcome or conflict cannot be confirmed, another submission is blocked until the current report is successfully reloaded. The existing API, backend, network boundaries, provider budgets and explicit-write semantics are unchanged; no dependencies or migrations were added. Type check, 27 frontend tests and build passed. Browser visual and accessibility verification was unavailable.

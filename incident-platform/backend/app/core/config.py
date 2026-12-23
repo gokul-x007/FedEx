@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     platform_name: str = Field(default="the platform")
     platform_env: Literal["development", "test", "staging", "production"] = "development"
     log_level: str = "INFO"
+    auto_detection_enabled: bool = True
+    auto_detection_interval_seconds: float = Field(default=30, ge=1, le=3600)
+    auto_detection_batch_size: int = Field(default=25, ge=1, le=500)
+    auto_detection_statement_timeout_seconds: int = Field(default=20, ge=1, le=120)
 
     cors_origins: list[str] = Field(
         default_factory=lambda: [
@@ -31,7 +35,7 @@ class Settings(BaseSettings):
         ]
     )
 
-    # Platform internal database URL (not used for connectivity in Phase 1).
+    # Platform internal database URL.
     # Must never point to an investigated target system.
     database_url: SecretStr | None = None
 
