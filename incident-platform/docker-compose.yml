@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-platform_dev}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_dev_only}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${DEMO_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_internal_data:/var/lib/postgresql/data
     healthcheck:
@@ -44,7 +44,7 @@ services:
       LLM_DAILY_REQUEST_BUDGET: ${LLM_DAILY_REQUEST_BUDGET:-10}
       LLM_DAILY_TOKEN_BUDGET: ${LLM_DAILY_TOKEN_BUDGET:-40000}
     ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      - "${DEMO_BIND_ADDRESS:-127.0.0.1}:${BACKEND_PORT:-8000}:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -73,7 +73,7 @@ services:
       # Used by Vite dev server proxy inside the container to reach the backend service
       VITE_PROXY_TARGET: http://backend:8000
     ports:
-      - "${FRONTEND_PORT:-5173}:5173"
+      - "${DEMO_BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-5173}:5173"
     depends_on:
       backend:
         condition: service_healthy
@@ -142,10 +142,11 @@ services:
     networks:
       - platform_internal
     healthcheck:
-      test: ["CMD", "python", "-c", "import os; os.kill(1, 0)"]
+      test: ["CMD", "python", "-m", "app.detection.health"]
       interval: 10s
       timeout: 3s
       retries: 3
+      start_period: 30s
 
   demo-bootstrap:
     build:
@@ -193,7 +194,7 @@ services:
       POSTGRES_USER: ${TARGET_A_DB_USER:-shop_user}
       POSTGRES_PASSWORD: ${TARGET_A_DB_PASSWORD:-shop_local_dev_only}
     ports:
-      - "${TARGET_A_DB_PORT:-5433}:5432"
+      - "${DEMO_BIND_ADDRESS:-127.0.0.1}:${TARGET_A_DB_PORT:-5433}:5432"
     volumes:
       - target_a_postgres_data:/var/lib/postgresql/data
       - ./simulators/database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -218,7 +219,7 @@ services:
       SHOP_MAX_OVERFLOW: ${SHOP_MAX_OVERFLOW:-2}
       SHOP_POOL_TIMEOUT_SECONDS: ${SHOP_POOL_TIMEOUT_SECONDS:-0.5}
     ports:
-      - "${TARGET_A_API_PORT:-8001}:8001"
+      - "${DEMO_BIND_ADDRESS:-127.0.0.1}:${TARGET_A_API_PORT:-8001}:8001"
     depends_on:
       target-a-postgres:
         condition: service_healthy
@@ -247,7 +248,7 @@ services:
       INJECTOR_TARGET_DB_URL: postgresql://${TARGET_A_DB_USER:-shop_user}:${TARGET_A_DB_PASSWORD:-shop_local_dev_only}@target-a-postgres:5432/${TARGET_A_DB:-target_a_shop}
       INJECTOR_DEFAULT_HOLD_CONNECTIONS: ${INJECTOR_DEFAULT_HOLD_CONNECTIONS:-18}
     ports:
-      - "${TARGET_A_INJECTOR_PORT:-8090}:8090"
+      - "${INJECTOR_BIND_ADDRESS:-127.0.0.1}:${TARGET_A_INJECTOR_PORT:-8090}:8090"
     depends_on:
       target-a-postgres:
         condition: service_healthy

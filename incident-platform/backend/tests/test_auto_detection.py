@@ -112,12 +112,16 @@ def test_stop_signal_prevents_starting_additional_work(client, monkeypatch):
     assert worker.run_batch(stop) == 0
 
 
-def test_scheduler_runs_automatically_and_respects_shutdown(client, monkeypatch):
+def test_scheduler_runs_automatically_and_respects_shutdown(client, monkeypatch, tmp_path):
     api, factory = client
     target, service = _seed(factory); now = datetime.now(UTC)
     _ingest(api, _event(target, service, "service_health", now, health_status="healthy"),
             _event(target, service, "service_health", now + timedelta(seconds=1), health_status="degraded"))
     from app.detection import worker as module
+    from app.detection import health
+    health_file = tmp_path / "worker-health.json"
+    monkeypatch.setattr(module, "HEALTH_FILE", health_file)
+    monkeypatch.setattr(health, "HEALTH_FILE", health_file)
     class OneCycle(Event):
         def wait(self, timeout=None):
             self.set()
@@ -151,3 +155,15 @@ def test_unchanged_or_irrelevant_telemetry_does_not_trigger_detection(client, mo
     assert worker.run_batch() == 1
     _ingest(api, _event(target, service, "heartbeat", now + timedelta(seconds=1), alive=True))
     assert worker.run_batch() == 0
+
+
+def test_restart_rescans_without_duplicate_incidents_or_evidence(client, monkeypatch):
+    api, factory = client
+    target, service = _seed(factory); now = datetime.now(UTC)
+    _ingest(api, _event(target, service, "service_health", now, health_status="healthy"),
+            _event(target, service, "service_health", now + timedelta(seconds=1), health_status="degraded"))
+    assert _worker(factory, target, monkeypatch).run_batch() == 1
+    assert _worker(factory, target, monkeypatch).run_batch() == 1  # fresh process cache
+    with factory() as session:
+        incident = session.scalars(select(Incident).where(Incident.target_id == target)).one()
+        assert session.scalar(select(func.count(Evidence.id)).where(Evidence.incident_id == incident.id)) == 2

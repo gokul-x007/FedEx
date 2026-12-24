@@ -1,5 +1,11 @@
 # Development Log
 
+## Phase 6B submission readiness review
+
+- Found unauthenticated API/record-only review endpoints and all-interface live demo port bindings. Compose source now defaults published ports to loopback, with explicit bind overrides; this does not add authentication and the running containers were not recreated. No external target-write capability was added.
+- Replaced detection worker PID-only health with a local atomic progress marker and a stale/failure-aware Docker probe. Added bounded streamed telemetry bridge reads, a 12-second frontend GET timeout, and PEM/key exclusions from the Docker build context. No new dependencies, migrations or backend scoring changes.
+- Focused worker/bridge tests **15 passed**, including the health-command regression added after the broader run. Non-destructive backend regression **100 passed, 2 skipped**, plus one standalone schema-isolation test passed; database and ingestion modules whose fixtures drop/recreate databases were excluded except that standalone test. Frontend TypeScript passed, **29 tests passed**, production build passed. Compose config validated with loopback bindings. Nine existing containers healthy; live bindings still all-interface. Fixture GETs showed diagnosed/approved and inconclusive/rejected records, both with unverified reviewer and no remediation. Browser host unavailable. No live mutation, fault injection or provider request.
+
 ## Phase 6A automatic detection integration
 
 - Confirmed the previous collector only ingested telemetry and detection required the manual POST. Added an internal-network-only scheduled worker using the existing detector, transaction-scoped advisory lock and bounded telemetry selection. Per-target fingerprints avoid unchanged scans; failures roll back without marking work complete, and startup rescans after restart. Updated phase and OpenAPI metadata, Compose configuration and example settings. No schema or target-access change.

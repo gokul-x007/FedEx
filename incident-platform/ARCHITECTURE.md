@@ -1,10 +1,16 @@
 # Architecture
 
+## Phase 6B security and reliability
+
+The worker publishes an atomic, local progress marker after scans and individual targets. Docker's new probe reports failed scans, unresolved target errors or stale progress as unhealthy; a target must succeed on a later pass to clear its recorded failure. The first complete target sweep must finish before the probe reports healthy; a large registry can remain in the starting state beyond Docker's start period. Intentional disablement is separately represented. The marker does not query targets or contain telemetry; it is not an authenticated readiness API or proof that every signal was detected. A failed target deleted from the registry may require a worker restart to clear the degraded state.
+
+The bridge streams both fixed GET-only upstream responses with a 512,000-byte cap. Frontend reads have a 12-second abort timeout. Compose defaults all host-published demo ports, including the simulator injector, to loopback with explicit bind overrides. There is still no application authentication or authorization, and local processes can access these services. No network attachment, schema, provider scoring or review semantics changed. The source changes are not deployed in this review.
+
 ## Phase 6A automatic detection
 
 `app.detection.worker` is a separate Compose process attached only to `platform_internal`. It keyset-pages registered target IDs, fingerprints committed relevant internal telemetry with a count and latest creation time, and calls the same `detect_for_target` used by the manual endpoint when a fingerprint changes. Each target uses its own bounded PostgreSQL transaction and the detector's existing per-target advisory lock; failures roll back and are retried in a later pass. Fingerprints update only after commit. The cache is bounded, process-local and reconstructed after restart. Configurable interval, batch size and SQL/lock timeout bound individual work; the loop waits interruptibly between passes. It neither calls target systems nor invokes the investigation/provider path.
 
-The existing detector's latest-5,000-event bound still applies. Fingerprint counting is proportional to stored relevant telemetry and can time out at scale; repeated failures appear in sanitized worker logs. Batch traversal increases detection latency when many targets exist. The container health probe checks process liveness, not successful scans, and API health does not expose worker status. No schema or network-boundary change was required. Isolated tests cover automatic creation, duplicate prevention, recovery, manual concurrency, rollback/retry, scheduling, shutdown and explicit investigation/report/review; opt-in disruptive E2E was not run.
+The existing detector's latest-5,000-event bound still applies. Fingerprint counting is proportional to stored relevant telemetry and can time out at scale; repeated failures appear in sanitized worker logs. Batch traversal increases detection latency when many targets exist. The Phase 6A probe checked only process liveness; Phase 6B adds the progress probe described above, while API health still does not expose worker status. No schema or network-boundary change was required. Isolated tests cover automatic creation, duplicate prevention, recovery, manual concurrency, rollback/retry, scheduling, shutdown and explicit investigation/report/review; opt-in disruptive E2E was not run.
 
 ## Phase 5E frontend refinement
 

@@ -2,6 +2,10 @@
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+**/*.pem
+**/*.key
 **/.venv
 **/__pycache__
 **/.pytest_cache

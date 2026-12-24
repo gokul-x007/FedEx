@@ -10,10 +10,25 @@ export interface Report { id: string; incident_id: string; version: number; crea
 export class ApiError extends Error { constructor(public status: number) { super(`Request failed (HTTP ${status})`); } }
 
 const base = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '';
+const READ_TIMEOUT_MS = 12000;
 async function get<T>(path: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(`${base}${path}`, { signal, headers: { Accept: 'application/json' } });
-  if (!response.ok) throw new ApiError(response.status);
-  return response.json() as Promise<T>;
+  const controller = new AbortController();
+  let timedOut = false;
+  const cancel = () => controller.abort();
+  signal.addEventListener('abort', cancel, { once: true });
+  if (signal.aborted) cancel();
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, READ_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${base}${path}`, { signal: controller.signal, headers: { Accept: 'application/json' } });
+    if (!response.ok) throw new ApiError(response.status);
+    return await response.json() as T;
+  } catch (error) {
+    if (timedOut && !signal.aborted) throw new Error('Request timed out.');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', cancel);
+  }
 }
 export const api = {
   health: (signal: AbortSignal) => get<Health>('/api/v1/health', signal),

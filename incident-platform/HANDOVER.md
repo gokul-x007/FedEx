@@ -1,8 +1,16 @@
 # Handover Guide
 
+## Phase 6B security and submission handover
+
+The application has no authentication/authorization; reviewer identity is self-declared and review is record-only. Running containers were still published on all host interfaces during this review. Source now defaults published ports, including the injector, to loopback, but changes require recreation and loopback is not authentication. Compose includes known local-only password defaults that must be replaced for any non-disposable deployment. Use a trusted local demo environment and do not claim production readiness.
+
+The new worker probe reports stale progress, failed scans and unresolved target failures through Docker health; it is not exposed in backend health and is not proof of detection completeness. The bridge bounds telemetry/dependency response bodies and frontend reads now time out. These source changes have not been deployed. Rebuilding/restarting the worker can modify internal incident/evidence records as part of normal detection. See README for deployment and safe GET-only checks.
+
+Non-destructive backend regression **100 passed, 2 skipped**, plus one standalone test; focused worker/bridge checks **15 passed**; frontend **29 passed**, TypeScript and build passed. Database/ingestion modules with destructive fixtures were not run, and no live provider, mutation or fault injection was used. Desktop/mobile browser verification remains outstanding because browser automation was unavailable.
+
 ## Phase 6A automatic detection handover
 
-The new `detection-worker` service scans committed internal telemetry in bounded batches and invokes the existing deterministic detector with the same target lock used by manual POST detection. It skips unchanged relevant telemetry, isolates failures by target, and rescans after restart; it never contacts investigated targets or LLM providers. Defaults and safe deployment commands are in README. The worker requires internal schema revision `0002_integrity_hardening`; it has not been deployed to the running stack. Its process health check and backend health do not verify successful detection. Monitor worker logs and remember the detector's 5,000-event window and scan latency across batches.
+The Phase 6A `detection-worker` scans committed internal telemetry in bounded batches and invokes the existing deterministic detector with the same target lock used by manual POST detection. It skips unchanged relevant telemetry, isolates failures by target, and rescans after restart; it never contacts investigated targets or LLM providers. Defaults and safe deployment commands are in README. The worker requires internal schema revision `0002_integrity_hardening`. See the Phase 6B handover above for current health-probe and deployment status; monitor logs and remember the detector's 5,000-event window and scan latency across batches.
 
 Backend regression **110 passed, 2 skipped, 1 deselected**; frontend **27 passed**, TypeScript and production build passed. The destructive migration downgrade test was excluded, and the skipped opt-in tests were not run. Existing eight containers were healthy and the development database remained at revision 0002. Deploying the worker can create/update internal incidents from existing telemetry. Verify health and incident GETs after deployment; do not infer live abnormal detection or recovery from these isolated tests.
 

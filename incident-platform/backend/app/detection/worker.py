@@ -20,6 +20,7 @@ from app.core.config import Settings, get_settings
 from app.db.models import Target, TelemetryEventRecord
 from app.db.session import dispose_engine, get_session_factory
 from app.detection.engine import detect_for_target
+from app.detection.health import HEALTH_FILE, write_health
 
 logger = logging.getLogger("platform.detection.worker")
 RELEVANT_TYPES = ("metric", "log", "service_health")
@@ -32,6 +33,20 @@ class DetectionWorker:
         self.settings = settings
         self.cursor: UUID | None = None
         self.signatures: OrderedDict[UUID, tuple[int, datetime | None]] = OrderedDict()
+        self.failed_targets: set[UUID] = set()
+        self.scan_failed = False
+        self.completed_initial_sweep = False
+        self.report_health = False
+
+    def _report(self) -> None:
+        if not self.report_health:
+            return
+        try:
+            state = ("degraded" if self.scan_failed or self.failed_targets else
+                     "healthy" if self.completed_initial_sweep else "starting")
+            write_health(state, len(self.failed_targets))
+        except OSError as exc:
+            logger.warning("Automatic detection health marker failed (%s).", type(exc).__name__)
 
     def _timeout(self, session: Session) -> None:
         ms = self.settings.auto_detection_statement_timeout_seconds * 1000
@@ -78,23 +93,36 @@ class DetectionWorker:
         try:
             ids = self.next_targets()
         except Exception as exc:
+            self.scan_failed = True
+            self._report()
             logger.warning("Automatic detection target scan failed (%s).", type(exc).__name__)
             return 0
+        self.scan_failed = False
+        self._report()
         processed = 0
+        interrupted = False
         for target_id in ids:
             if stop is not None and stop.is_set():
                 # Resume after the last processed target, not the end of the page.
                 self.cursor = None
+                interrupted = True
                 break
             try:
                 processed += int(self.process_target(target_id))
+                self.failed_targets.discard(target_id)
             except Exception as exc:
+                self.failed_targets.add(target_id)
                 logger.warning("Automatic detection failed target=%s (%s); will retry on next scan.",
                                target_id, type(exc).__name__)
+            self._report()
+        if not interrupted and self.cursor is None:
+            self.completed_initial_sweep = True
+            self._report()
         return processed
 
 
 def run() -> None:
+    HEALTH_FILE.unlink(missing_ok=True)
     settings = get_settings()
     logging.basicConfig(level=settings.log_level.upper())
     stop = Event()
@@ -102,14 +130,21 @@ def run() -> None:
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     if not settings.auto_detection_enabled:
         logger.info("Automatic detection is disabled.")
+        write_health("disabled")
         stop.wait()
+        write_health("stopped")
         return
     try:
         worker = DetectionWorker(get_session_factory(settings), settings)
+        worker.report_health = True
         while not stop.is_set():
             worker.run_batch(stop)
             stop.wait(settings.auto_detection_interval_seconds)
     finally:
+        try:
+            write_health("stopped")
+        except OSError:
+            logger.warning("Automatic detection health marker could not be finalized.")
         dispose_engine()
 
 
